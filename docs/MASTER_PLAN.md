@@ -282,15 +282,15 @@ L4 存储 graphdb/        Neo4j 驱动 + 仓储层
 - C3.6 每 parser 单测（固定样本文件）✓ 13 项单测（合成 fixture 12 + 真实 GB/T PDF 全量对账）；全部 envelope 回验本体模型
 - 验收：每源产出 JSONL 通过 Pydantic 校验率 100%（失败进隔离清单）✓ 六源全量实测：五源 100.00% 隔离 0；BATMAN 73.72%（隔离全部为 unmapped_pinyin_herb 设计性隔离，非校验失败）；对齐前规模预演：Herb 1314/Formula 32020/Pattern 1887/关系 285057——全部超 §1.3 目标线
 
-#### C4 LLM 抽取（旧 txt + 药典文本）☐
-- C4.1 prompt 模板：system 注入从 Pydantic 反射生成的本体 schema
-- C4.2 Extractor：文本 → Pydantic 模型（native structured output）
-- C4.3 并发调度：asyncio + Semaphore（默认 5，可配）
-- C4.4 断点续跑：输入 hash 记录，重跑跳过
-- C4.5 失败处理：重试 2 次 → 失败清单文件
-- C4.6 输出 `data/extracted/*.jsonl`（带 provenance）
-- C4.7 统计报告：成功率/字段覆盖率/耗时/token 成本
-- 验收：schema 校验通过率 100% 落盘；关键字段覆盖率 ≥ 95%
+#### C4 LLM 抽取（旧 txt + 药典文本）◐（代码与测试全部完成；全量实跑待用户提供 LLM 配置）
+- C4.1 prompt 模板：system 注入从 Pydantic 反射生成的本体 schema ✓ SYSTEM_PROMPT 领域规则（禁臆造/枚举约束/剂量保留原文）+ 抽取模型 JSON Schema 动态注入 + 正文截断 6000 字
+- C4.2 Extractor：文本 → Pydantic 模型（native structured output）✓ pipeline/llm.py：StructuredLLM 协议（可注入 FakeLLM）+ LangChainStructuredLLM（ChatOpenAI with_structured_output，ADR-006）；抽取目标模型 HerbExtract/FormulaExtract（枚举直连本体）
+- C4.3 并发调度：asyncio + Semaphore（默认 5，可配）✓ settings.pipeline.llm_concurrency
+- C4.4 断点续跑：输入 hash 记录，重跑跳过 ✓ Checkpoint（kind+title+text sha256 → checkpoint.json）
+- C4.5 失败处理：重试 2 次 → 失败清单文件 ✓ 指数退避 + failures.jsonl；转换期本体校验失败 → 隔离（不计 LLM 失败）
+- C4.6 输出 `data/extracted/*.jsonl`（带 provenance）✓ legacy_{herb,formula}.jsonl；HerbExtract→Herb+Effect×n+HAS_EFFECT×n；FormulaExtract→Formula+Herb×n+COMPOSED_OF×n(raw_dose 原文,折算属 C9)+TREATS_PATTERN×n+TREATS_DISEASE×n；provenance=llm_extract/0.7
+- C4.7 统计报告：成功率/字段覆盖率/耗时/token 成本 ✓ ExtractStats + format_extract_report
+- 验收：schema 校验通过率 100% 落盘；关键字段覆盖率 ≥ 95% ◐ 待实跑（CLI `tcm extract`，需 backend/.env 配置 TCM_LLM__* 三项；单测 9 项全绿覆盖转换/并发/断点/重试/隔离/统计）
 
 #### C5 抽取质检 ☐
 - C5.1 自动统计：字段非空率/枚举分布/数值异常（剂量 > 500g 等）
@@ -550,3 +550,4 @@ tcm-kg/
 | 2026-08-23 | C2 安全清单结构化 | ◐ | C2.1 十八反 38 味（药典 2020 独立条目展开，与通行 37 味口径差异 = 炮制品独立条目 + 红大戟，已在 CSV basis 列与文档注明）；C2.2 十九畏 9 对（犀角/密陀僧仅文献级）；C2.3 妊娠禁忌 73 味（药典【注意】项口径，初稿）；C2.5 毒性排除 50 行 = 官方 28 种（国务院令第 23 号 nhc.gov.cn 原文逐字核对）+ 炮制品/有毒药 22 行 L2 参考；校验单测 6 项（官方 28 种逐字、9 对、三组结构、枚举零偏差、L1 语义预演：半夏/法半夏、附子/黑顺片 生熟区分）；95 测试全绿；**待办：C2.6 用户抽查四 CSV + C2.4 随 GB/T 16751.2 纸本推进** |
 | 2026-08-23 | C3 解析归一（四源） | ◐ | C3.1 抽象落地：envelope 三态（entity/relation/quarantine）+ 行级 ValidationError 隔离（坏行不中断）+ 首条 Source 实体（引用义务）+ provenance 约定；C3.2 SymMap（性味串内嵌毒性标记解析"辛,苦,温,有小毒"→性/味/毒三分离；同义症状术语留 C6；SMDE 暂缓 ICD-10≠ICD-11）；C3.5 nmm/OpenKG/curated（异名归一 朴硝→芒硝、官桂→肉桂；犀角按 CSV 约定跳过、密陀僧保留文献级边；OpenKG Formula 去重 174=官方数）；C3.6 单测 10 项（合成 fixture + 真实 curated 全量 + envelope 回验本体）；pandas/openpyxl 移入主依赖 + pandas-stubs；**实测四源校验率 100.00%、隔离 0 条**：Herb 698+616、SymptomTCM 1397、SymptomWM 1148、Pattern 233、Formula 174、COMPOSED_OF 1249、CONTRAINDICATED_WITH 94、PREGNANCY_CONTRA 73；103 测试全绿；C3.3 BATMAN（525MB 分块）与 C3.4 GB/T PDF 表提取待做 |
 | 2026-08-23 | C3 收官（BATMAN+GB/T） | ☑ | C3.3 BATMAN：流式 csv（field_size_limit 放宽）+ herbs.csv synonyms 拼音→中文映射 2053 味；Formula 31846（54832 行同名去重）+ COMPOSED_OF 280729 + 未映射隔离 111438（26%，不建拼音节点决策）；**安全决策：BATMAN 方剂组成不完整 → C9 一律 safety_level=caution（ADR-013 联动）**；C3.4 GB/T 15657：pymupdf sort=True 阅读序（解决 A/B 码区文本流顺序相反问题，弃 y 聚类方案）；类目词建 Category 578（tree_path=码）、实体 DiseaseTCM 1258/Pattern 1654/TreatmentMethod 1107、BELONGS_TO 2912（治法不挂——§3.2 定义域零偏差，测试曾捕获违规）；实体+类目与官方对账 1369/2060/1168 全 ✓；同码异名暂弃（本体无 aliases）；106 测试全绿；**六源全量：五源 100%/BATMAN 73.7%（设计性隔离），对齐前规模 Herb 1314/Formula 32020/Pattern 1887/关系 285057 全超 M6 目标** |
+| 2026-08-23 | C4 LLM 抽取（代码完成） | ◐ | pipeline/llm.py：StructuredLLM 协议 + LangChainStructuredLLM（ChatOpenAI with_structured_output，ADR-006 原生结构化输出，include_raw 取 token 用量）；pipeline/extract.py：HerbExtract/FormulaExtract（枚举直连本体）+ SYSTEM_PROMPT（禁臆造/枚举约束/剂量原文）+ schema 动态注入 + 正文截断；转换器 → Herb+Effect+HAS_EFFECT / Formula+COMPOSED_OF(raw_dose)+TREATS_PATTERN/DISEASE（provenance llm_extract/0.7）；asyncio.Semaphore 并发 + Checkpoint 断点（sha256）+ 指数退避重试 2 次 + failures.jsonl + 转换期隔离 + ExtractStats（成功率/字段覆盖率/token/耗时）；CLI `tcm extract --source/--limit`（缺配置时退出码 1 + 指引提示）；FakeLLM 单测 9 项全绿（总 115）；**实跑待用户配置 backend/.env TCM_LLM__*** |

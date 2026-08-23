@@ -10,6 +10,7 @@ import typer
 
 from tcm_kg.core.logging import setup_logging
 from tcm_kg.pipeline.download import download_all
+from tcm_kg.pipeline.parse import PARSERS, format_report, parse_cli
 from tcm_kg.pipeline.sources import ALL_SOURCES
 
 app = typer.Typer(
@@ -65,15 +66,77 @@ def download(
 
 
 @app.command()
-def parse() -> None:
+def parse(
+    source: str = typer.Option(  # noqa: B008
+        "all", "--source", help=f"数据源（{'/'.join(PARSERS)}/all）。"
+    ),
+    raw_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--raw-dir", help="原始数据目录（默认 <repo>/data/raw）。"
+    ),
+    out_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--out-dir", help="输出目录（默认 <repo>/data/parsed）。"
+    ),
+) -> None:
     """解析归一：各源 → 统一中间 JSONL（C3）。"""
-    _stub("C")
+    setup_logging(dev=True)
+    target_raw = raw_dir or (_REPO_ROOT / "data" / "raw")
+    target_out = out_dir or (_REPO_ROOT / "data" / "parsed")
+    try:
+        stats = parse_cli([source], target_raw, target_out)
+    except ValueError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED)
+        raise typer.Exit(code=1) from exc
+    typer.echo(format_report(stats))
+    typer.echo(f"输出 → {target_out}")
 
 
 @app.command()
-def extract() -> None:
+def extract(
+    source: str = typer.Option(  # noqa: B008
+        "all", "--source", help="抽取对象（herb/formula/all，对应 legacy 中药/方剂 txt）。"
+    ),
+    limit: int | None = typer.Option(  # noqa: B008
+        None, "--limit", help="仅处理前 N 个词条（冒烟测试用）。"
+    ),
+    raw_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--raw-dir", help="原始数据目录（默认 <repo>/data/raw）。"
+    ),
+    out_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--out-dir", help="输出目录（默认 <repo>/data/extracted）。"
+    ),
+) -> None:
     """LLM 结构化抽取（旧项目 txt + 药典文本，带 provenance）（C4）。"""
-    _stub("C")
+    import asyncio
+
+    setup_logging(dev=True)
+    from tcm_kg.core.settings import get_settings
+    from tcm_kg.pipeline.extract import extract_cli, format_extract_report
+    from tcm_kg.pipeline.llm import build_llm_from_settings
+
+    kinds = ["herb", "formula"] if source == "all" else [source]
+    target_raw = raw_dir or (_REPO_ROOT / "data" / "raw")
+    target_out = out_dir or (_REPO_ROOT / "data" / "extracted")
+    try:
+        llm = build_llm_from_settings()
+    except Exception as exc:  # noqa: BLE001 配置缺失提示
+        typer.secho(f"LLM 配置不可用：{exc}", fg=typer.colors.RED)
+        typer.secho(
+            "请在 backend/.env 配置 TCM_LLM__BASE_URL / TCM_LLM__API_KEY / TCM_LLM__MODEL",
+            fg=typer.colors.YELLOW,
+        )
+        raise typer.Exit(code=1) from exc
+    stats = asyncio.run(
+        extract_cli(
+            target_raw,
+            target_out,
+            llm,
+            kinds=kinds,
+            limit=limit,
+            concurrency=get_settings().pipeline.llm_concurrency,
+        )
+    )
+    typer.echo(format_extract_report(stats))
+    typer.echo(f"输出 → {target_out}")
 
 
 @app.command()
