@@ -34,11 +34,11 @@ class Neo4jSettings(BaseModel):
 
 
 class EmbeddingSettings(BaseModel):
-    """本地嵌入模型（bge-m3，ADR-004）。"""
+    """本地嵌入模型（bge-m3，ADR-004）。model_name 支持本地目录路径。"""
 
     model_config = ConfigDict(extra="ignore")
 
-    model_name: str = "BAAI/bge-m3"
+    model_name: str = r"C:\Users\YX66v\Desktop\Model\bge-m3"
     dim: int = Field(default=1024, ge=1)
     device: str = "cpu"
     batch_size: int = Field(default=32, ge=1)

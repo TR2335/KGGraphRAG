@@ -140,9 +140,72 @@ def extract(
 
 
 @app.command()
-def align() -> None:
+def align(
+    label: str = typer.Option(  # noqa: B008
+        "all", "--label", help="对齐实体类型（Herb/Formula/Pattern/.../all）。"
+    ),
+    topk: int = typer.Option(  # noqa: B008
+        10, "--topk", help="召回候选数（C6.2）。"
+    ),
+    use_llm: bool = typer.Option(  # noqa: B008
+        False, "--llm", help="LLM 精判（C7.1）；默认规则精判（无需 LLM 配置）。"
+    ),
+    parsed_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--parsed-dir", help="中间数据目录（默认 <repo>/data/parsed）。"
+    ),
+    out_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--out-dir", help="输出目录（默认 <repo>/data/aligned）。"
+    ),
+) -> None:
     """实体对齐：召回 + 精判 + 审核队列（C6-C8）。"""
-    _stub("C")
+    setup_logging(dev=True)
+    from tcm_kg.pipeline.align import align_label_pool, build_pool, write_outputs
+    from tcm_kg.pipeline.embedding import build_embedder_from_settings
+
+    target_parsed = parsed_dir or (_REPO_ROOT / "data" / "parsed")
+    target_out = out_dir or (_REPO_ROOT / "data" / "aligned")
+    pool = build_pool(target_parsed)
+    if label != "all":
+        pool = {k: v for k, v in pool.items() if k == label}
+    pool = {k: v for k, v in pool.items() if v}
+    if not pool:
+        typer.secho(
+            f"未发现待对齐实体（label={label}，parsed 目录：{target_parsed}）",
+            fg=typer.colors.YELLOW,
+        )
+        raise typer.Exit(code=1)
+    typer.echo(f"候选池：{ {k: len(v) for k, v in pool.items()} }")
+
+    embedder = build_embedder_from_settings()
+    judge = None
+    if use_llm:
+        from tcm_kg.pipeline.align import LLMJudge
+        from tcm_kg.pipeline.llm import build_llm_from_settings
+
+        try:
+            judge = LLMJudge(build_llm_from_settings())
+        except Exception as exc:  # noqa: BLE001
+            typer.secho(f"LLM 精判不可用（{exc}），降级规则精判", fg=typer.colors.YELLOW)
+
+    all_decisions, all_review, all_merge = [], [], []
+    for pool_label, entries in pool.items():
+        typer.echo(f"[{pool_label}] 召回+精判 {len(entries)} 条目 …")
+        decisions, review, merge = align_label_pool(entries, embedder, topk=topk, judge=judge)
+        same_n = sum(1 for d in decisions if d.verdict == "same")
+        related_n = sum(1 for d in decisions if d.verdict == "related")
+        different_n = sum(1 for d in decisions if d.verdict == "different")
+        typer.echo(
+            f"[{pool_label}] 判定 {len(decisions)} 对：same {same_n} / related {related_n}"
+            f" / different {different_n}；待审核 {len(review)}，自动合并候选 {len(merge)}"
+        )
+        all_decisions.extend(decisions)
+        all_review.extend(review)
+        all_merge.extend(merge)
+    write_outputs(target_out, all_decisions, all_review, all_merge)
+    typer.echo(
+        f"合计：判定 {len(all_decisions)} 对｜待审核 {len(all_review)}"
+        f"｜合并候选 {len(all_merge)} → {target_out}"
+    )
 
 
 @app.command()

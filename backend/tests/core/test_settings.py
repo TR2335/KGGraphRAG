@@ -41,12 +41,12 @@ def test_settings_valid(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    """默认值：Neo4j 本地 docker、bge-m3 1024 维、并发 5。"""
+    """默认值：Neo4j 本地 docker、本地 bge-m3 1024 维、并发 5。"""
     _set_required(monkeypatch)
     settings = _settings()
     assert settings.neo4j.uri == "bolt://localhost:7687"
     assert settings.neo4j.password.get_secret_value() == "tcmkg-dev-password"
-    assert settings.embedding.model_name == "BAAI/bge-m3"
+    assert settings.embedding.model_name == r"C:\Users\YX66v\Desktop\Model\bge-m3"
     assert settings.embedding.dim == 1024
     assert settings.pipeline.llm_concurrency == 5
     assert settings.api.cors_origins == ["http://localhost:3000"]
