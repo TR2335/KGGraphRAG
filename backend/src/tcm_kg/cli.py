@@ -252,8 +252,54 @@ def reindex() -> None:
 
 @app.command()
 def chat() -> None:
-    """命令行问答（Agent 交互，Phase E）。"""
-    _stub("E")
+    """命令行问答（Agent 交互；LLM 未配置时规则 Agent）。"""
+    import asyncio
+
+    setup_logging(dev=True)
+    from tcm_kg.agent.graph import RuleBasedAgent, ToolLoopAgent
+    from tcm_kg.agent.tools import AgentTools
+    from tcm_kg.graphdb.repo import build_repo_from_settings
+    from tcm_kg.pipeline.llm import build_llm_from_settings
+
+    try:
+        repo = build_repo_from_settings()
+    except Exception as exc:  # noqa: BLE001
+        typer.secho(f"Neo4j 不可达：{exc}", fg=typer.colors.RED)
+        typer.secho("请先启动：make up && tcm load", fg=typer.colors.YELLOW)
+        raise typer.Exit(code=1) from exc
+    tools = AgentTools(repo)
+    agent: ToolLoopAgent | RuleBasedAgent
+    try:
+        agent = ToolLoopAgent(build_llm_from_settings(), tools)
+        typer.echo("（LLM Agent 已启用）")
+    except Exception:  # noqa: BLE001
+        agent = RuleBasedAgent(tools)
+        typer.echo("（LLM 未配置，规则问答模式；配置 backend/.env 可启用 LLM）")
+    typer.echo("输入问题（quit 退出）。示例：查询「附子」详情 / 心悸失眠是什么证")
+    while True:
+        try:
+            question = typer.prompt("\n问题").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not question or question.lower() in ("quit", "exit", "q"):
+            break
+        answer = asyncio.run(agent.answer(question))
+        typer.echo(f"\n{answer}\n")
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="监听地址。"),  # noqa: B008
+    port: int = typer.Option(8000, "--port", help="监听端口。"),  # noqa: B008
+) -> None:
+    """启动 FastAPI 服务（Phase F）。"""
+    setup_logging(dev=True)
+    import uvicorn
+
+    from tcm_kg.api.app import create_default_app
+
+    typer.echo(f"API → http://{host}:{port}/docs")
+    uvicorn.run(create_default_app(), host=host, port=port)
 
 
 def main() -> None:

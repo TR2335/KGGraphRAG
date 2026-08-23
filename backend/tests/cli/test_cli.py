@@ -6,7 +6,7 @@ from tcm_kg.cli import app
 
 runner = CliRunner()
 
-_ALL_COMMANDS = ["download", "parse", "extract", "align", "load", "reindex", "chat"]
+_ALL_COMMANDS = ["download", "parse", "extract", "align", "load", "reindex", "chat", "serve"]
 
 
 def test_help_lists_all_subcommands() -> None:
@@ -24,7 +24,7 @@ def test_each_subcommand_has_help() -> None:
 
 
 def test_stub_command_signals_not_implemented() -> None:
-    """download/parse/extract/align/load 已实现，reindex 仍是占位 stub。"""
+    """除 reindex 外全部已实现；reindex 仍是占位 stub。"""
     result = runner.invoke(app, ["reindex"])
     assert result.exit_code == 1
     assert "尚未实现" in result.output

@@ -59,6 +59,27 @@ class LangChainStructuredLLM:
             tokens = usage.get("total_tokens")
         return ExtractionResult(data=data, tokens=tokens)
 
+    async def chat(self, messages: list[dict[str, str]]) -> str:
+        """纯文本对话（Agent 循环用）。"""
+        from langchain_core.messages import (
+            AIMessage,
+            BaseMessage,
+            HumanMessage,
+            SystemMessage,
+        )
+
+        lc_messages: list[BaseMessage] = []
+        for message in messages:
+            role, content = message["role"], message["content"]
+            if role == "system":
+                lc_messages.append(SystemMessage(content=content))
+            elif role == "assistant":
+                lc_messages.append(AIMessage(content=content))
+            else:
+                lc_messages.append(HumanMessage(content=content))
+        result = await self._llm.ainvoke(lc_messages)
+        return str(result.content)
+
 
 def build_llm_from_settings() -> LangChainStructuredLLM:
     """从全局配置构造（入口 CLI 用；测试不经过此函数）。"""
