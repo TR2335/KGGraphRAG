@@ -16,6 +16,9 @@ dependencies = [
     "structlog>=24.4",
     "typer>=0.15",
     "httpx>=0.28",
+    # 数据解析（C3 parser 运行时依赖；重量级嵌入/训练库仍在 pipeline 组）
+    "pandas>=2.2",
+    "openpyxl>=3.1",
     # 可观测（B6.2：Langfuse 自托管配套 SDK，服务端经 compose profile 启动）
     "langfuse>=2.57,<3",
 ]
@@ -27,6 +30,7 @@ dev = [
     "mypy>=1.14",
     "ruff>=0.9",
     "pre-commit>=4.0",
+    "pandas-stubs>=2.2",
 ]
 pipeline = [
     "selectolax>=0.3",

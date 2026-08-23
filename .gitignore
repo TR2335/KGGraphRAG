@@ -26,6 +26,7 @@ next-env.d.ts
 
 # ===== 数据（curated/ 为人工整理资产，需版本化；其余可再生产，不入库）=====
 data/raw/
+data/parsed/
 data/extracted/
 data/aligned/
 data/models/

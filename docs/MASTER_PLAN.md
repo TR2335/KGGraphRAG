@@ -273,14 +273,14 @@ L4 存储 graphdb/        Neo4j 驱动 + 仓储层
 - C2.6 双人交叉核对（用户抽查）⏸ 待用户抽查四个 CSV
 - 验收：条目数与权威文献一致 ✓（单测锁定：28 种官方目录逐字、9 对、三组十八反、PregnancyLevel/Toxicity 枚举零偏差）；用户抽检 ⏸
 
-#### C3 解析归一管线 ☐
-- C3.1 SourceParser 抽象：每源一个 parser 类 → 统一中间格式 JSONL（对齐 A8 本体模型）
-- C3.2 SymMap parser（草药/症状/证候/中西医映射）
-- C3.3 BATMAN parser（复方-草药组成）
-- C3.4 GB/T 15657 PDF 表格提取脚本（层级码→Category 树）
-- C3.5 nmm-data/OpenKG/curated parser
-- C3.6 每 parser 单测（固定样本文件）
-- 验收：每源产出 JSONL 通过 Pydantic 校验率 100%（失败进隔离清单）
+#### C3 解析归一管线 ◐（C3.1/3.2/3.5/3.6 完成；C3.3 BATMAN 与 C3.4 GB/T PDF 待做）
+- C3.1 SourceParser 抽象：每源一个 parser 类 → 统一中间格式 JSONL（对齐 A8 本体模型）✓ envelope 三态（entity/relation/quarantine）+ 行级隔离 + 首条 Source 实体 + provenance 约定
+- C3.2 SymMap parser（草药/症状/证候/中西医映射）✓ SMHB→Herb 698（性味串内嵌毒性标记解析）| SMTS→SymptomTCM 1397（仅本义术语，同义术语留 C6）| SMMS→SymptomWM 1148 | SMSY→Pattern 233；SMDE（西医疾病）暂缓：ICD-10≠ICD-11，需 ICD-API 桥接
+- C3.3 BATMAN parser（复方-草药组成）☐（formulas.csv 525MB，分块读取）
+- C3.4 GB/T 15657 PDF 表格提取脚本（层级码→Category 树）☐
+- C3.5 nmm-data/OpenKG/curated parser ✓ nmm→Herb 616（对齐锚点）| OpenKG→Formula 174+COMPOSED_OF 1249（君臣佐使+剂量）| curated→CONTRAINDICATED_WITH 94（十八反 87+十九畏 7，犀角对按约定跳过、密陀僧保留文献级）+ PREGNANCY_CONTRA 73 + Category(妊娠禁忌)
+- C3.6 每 parser 单测（固定样本文件）✓ 合成 fixture 单测 10 项 + 真实 curated 清单全量断言；全部 envelope 回验本体模型
+- 验收：每源产出 JSONL 通过 Pydantic 校验率 100%（失败进隔离清单）✓（已完成四源实测 100.00%，隔离 0 条）
 
 #### C4 LLM 抽取（旧 txt + 药典文本）☐
 - C4.1 prompt 模板：system 注入从 Pydantic 反射生成的本体 schema
@@ -513,7 +513,7 @@ tcm-kg/
 │   │   └── pipeline/        # download/parse/extract/align/load
 │   └── tests/
 ├── frontend/                # Next.js 15
-├── data/                    # raw/curated/extracted/aligned（gitignore）
+├── data/                    # raw/parsed/curated/extracted/aligned（gitignore，curated 除外）
 ├── scripts/                 # init_constraints.cypher 等
 ├── docker-compose.yml
 └── Makefile
@@ -548,3 +548,4 @@ tcm-kg/
 | 2026-08-23 | 审查遗留修复 | ☑ | .env.example 路径歧义澄清（backend/.env vs 根 .env 分工）；git 初始提交 7c0ff52（39 文件） |
 | 2026-08-23 | C1 冷启动数据获取 | ☑ | 实现 `tcm download`（pipeline/download.py + sources.py：SourceSpec 注册表 + httpx 流式下载 + 3 次重试 + sha256 manifest + 幂等跳过 + legacy 目录复制，浏览器 UA 兼容 openkg）；五源全部落盘：SymMap v2.0 七类 xlsx、BATMAN-TCM 2.0（HF 镜像 formulas 525MB + herbs）、nmm-data 616 条、OpenKG 174 方剂、GB/T 15657-2021 PDF（204 页，Wayback 快照）+ legacy 2178 txt；manifest.jsonl 2190 条；下载器 5 项单测（mock transport）全绿，总计 89 测试；C1.8（GB/T 16751.2）无公开电子版，登记途径随 C2.4 执行 |
 | 2026-08-23 | C2 安全清单结构化 | ◐ | C2.1 十八反 38 味（药典 2020 独立条目展开，与通行 37 味口径差异 = 炮制品独立条目 + 红大戟，已在 CSV basis 列与文档注明）；C2.2 十九畏 9 对（犀角/密陀僧仅文献级）；C2.3 妊娠禁忌 73 味（药典【注意】项口径，初稿）；C2.5 毒性排除 50 行 = 官方 28 种（国务院令第 23 号 nhc.gov.cn 原文逐字核对）+ 炮制品/有毒药 22 行 L2 参考；校验单测 6 项（官方 28 种逐字、9 对、三组结构、枚举零偏差、L1 语义预演：半夏/法半夏、附子/黑顺片 生熟区分）；95 测试全绿；**待办：C2.6 用户抽查四 CSV + C2.4 随 GB/T 16751.2 纸本推进** |
+| 2026-08-23 | C3 解析归一（四源） | ◐ | C3.1 抽象落地：envelope 三态（entity/relation/quarantine）+ 行级 ValidationError 隔离（坏行不中断）+ 首条 Source 实体（引用义务）+ provenance 约定；C3.2 SymMap（性味串内嵌毒性标记解析"辛,苦,温,有小毒"→性/味/毒三分离；同义症状术语留 C6；SMDE 暂缓 ICD-10≠ICD-11）；C3.5 nmm/OpenKG/curated（异名归一 朴硝→芒硝、官桂→肉桂；犀角按 CSV 约定跳过、密陀僧保留文献级边；OpenKG Formula 去重 174=官方数）；C3.6 单测 10 项（合成 fixture + 真实 curated 全量 + envelope 回验本体）；pandas/openpyxl 移入主依赖 + pandas-stubs；**实测四源校验率 100.00%、隔离 0 条**：Herb 698+616、SymptomTCM 1397、SymptomWM 1148、Pattern 233、Formula 174、COMPOSED_OF 1249、CONTRAINDICATED_WITH 94、PREGNANCY_CONTRA 73；103 测试全绿；C3.3 BATMAN（525MB 分块）与 C3.4 GB/T PDF 表提取待做 |
