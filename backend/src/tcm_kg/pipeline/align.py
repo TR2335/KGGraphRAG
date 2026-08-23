@@ -146,33 +146,34 @@ def recall_topk(
 ) -> list[list[tuple[int, float]]]:
     """池内全量召回：每个条目 → [(候选下标, sim), ...]（降序，排除自身）。
 
-    返回与 entries 等长的列表；候选含跨源同文本（sim=1.0）与近邻。
+    性能：逐行 argpartition 取 top-(k+1)（含自身），O(n·k) 而非全量
+    np.where 展开（32k 池曾产生数亿候选对导致 20 分钟未完成）。
     """
     texts = [e.text for e in entries]
     matrix = _encode_batches(embedder, texts, batch_size)
-    # 分块点积（3 万×3 万 float32 ≈ 3.6GB，必须分块）
-    result: list[list[tuple[int, float]]] = []
-    for start in range(0, len(texts), 1024):
-        block = matrix[start : start + 1024] @ matrix.T  # (block, n)
-        rows, cols = np.where(block >= SIM_CANDIDATE)
-        for row_in_block, col in zip(rows.tolist(), cols.tolist(), strict=True):
+    n = len(texts)
+    k = min(topk + 1, n)  # +1 容纳自身
+    top_lists: list[list[tuple[int, float]]] = []
+    for start in range(0, n, 1024):
+        block = matrix[start : start + 1024] @ matrix.T  # (b, n)
+        # 每行取 top-k（未排序）→ 排序 → 过滤
+        part = np.argpartition(-block, kth=k - 1, axis=1)[:, :k]
+        for row_in_block in range(block.shape[0]):
             i = start + row_in_block
-            if i == col:
-                continue
-            if (
-                entries[i].source_id == entries[col].source_id
-                and entries[i].text == entries[col].text
-            ):
-                continue  # 同源同文本（池构建已去重，防御）
-            result_len = len(result)
-            while result_len <= i:
-                result.append([])
-                result_len += 1
-            result[i].append((col, float(block[row_in_block][col])))
-    top_lists: list[list[tuple[int, float]]] = [[] for _ in texts]
-    for i, cands in enumerate(result):
-        cands.sort(key=lambda t: -t[1])
-        top_lists[i] = cands[:topk]
+            row_sims = block[row_in_block]
+            cands = [(int(col), float(row_sims[col])) for col in part[row_in_block]]
+            cands = [
+                (col, sim)
+                for col, sim in cands
+                if col != i
+                and sim >= SIM_CANDIDATE
+                and not (
+                    entries[i].source_id == entries[col].source_id
+                    and entries[i].text == entries[col].text
+                )
+            ]
+            cands.sort(key=lambda t: -t[1])
+            top_lists.append(cands[:topk])
     return top_lists
 
 
