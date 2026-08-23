@@ -209,9 +209,39 @@ def align(
 
 
 @app.command()
-def load() -> None:
-    """入库加载（含 L1 安全过滤与 L2 分级推导）（C9）。"""
-    _stub("C")
+def load(
+    parsed_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--parsed-dir", help="中间数据目录（默认 <repo>/data/parsed）。"
+    ),
+    report: Path | None = typer.Option(  # noqa: B008
+        None, "--report", help="L1 排除报告输出路径（默认 <repo>/data/exclusion_report.csv）。"
+    ),
+) -> None:
+    """入库加载（100 条垂直切片，含 L1 安全过滤与 L2 分级推导）（C9）。"""
+    setup_logging(dev=True)
+    from neo4j.exceptions import ServiceUnavailable
+
+    from tcm_kg.graphdb.repo import build_repo_from_settings
+    from tcm_kg.pipeline.load import load_100
+
+    target_parsed = parsed_dir or (_REPO_ROOT / "data" / "parsed")
+    target_report = report or (_REPO_ROOT / "data" / "exclusion_report.csv")
+    try:
+        repo = build_repo_from_settings()
+    except ServiceUnavailable as exc:
+        typer.secho(f"Neo4j 不可达：{exc}", fg=typer.colors.RED)
+        typer.secho("请先启动：make up（或手动 docker compose up -d）", fg=typer.colors.YELLOW)
+        raise typer.Exit(code=1) from exc
+    constraints = (_REPO_ROOT / "scripts" / "init_constraints.cypher").read_text(encoding="utf-8")
+    applied = repo.apply_constraints(constraints)
+    typer.echo(f"约束/索引语句已应用：{applied}")
+    with repo:
+        result = load_100(target_parsed, repo, target_report)
+    typer.echo(f"切片规模：{result['slice']}")
+    typer.echo(f"L1 排除方剂：{result['l1_excluded']}｜L2 caution：{result['l2_caution']}")
+    typer.echo(f"图谱节点：{result['graph_labels']}")
+    typer.echo(f"图谱关系：{result['graph_rels']}")
+    typer.echo(f"排除报告 → {target_report}")
 
 
 @app.command()
