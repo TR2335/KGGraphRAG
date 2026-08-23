@@ -24,6 +24,7 @@ def test_each_subcommand_has_help() -> None:
 
 
 def test_stub_command_signals_not_implemented() -> None:
-    result = runner.invoke(app, ["download"])
+    """download 已实现（C1），parse 仍是占位 stub。"""
+    result = runner.invoke(app, ["parse"])
     assert result.exit_code == 1
     assert "尚未实现" in result.output

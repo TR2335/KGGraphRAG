@@ -253,16 +253,16 @@ L4 存储 graphdb/        Neo4j 驱动 + 仓储层
 
 ### Phase C：数据管线（→ M2，最重阶段）
 
-#### C1 冷启动数据获取 ☐
-- C1.1 下载 SymMap v2.0 七类 xlsx → `data/raw/symmap/`
-- C1.2 下载 BATMAN-TCM 2.0 复方与关联 tsv → `data/raw/batman/`
-- C1.3 克隆 nmm-data 药典目录 csv → `data/raw/nmm/`
-- C1.4 下载 OpenKG 174 方剂 xlsx → `data/raw/openkg/`
-- C1.5 获取 GB/T 15657-2021 PDF（cacm.org.cn 公开版）→ `data/raw/gbt15657/`
-- C1.6 旧项目已爬 txt 复制（中药/方剂）→ `data/raw/legacy/`
-- C1.7 manifest.jsonl 记录每源版本/日期/hash
-- C1.8 获取 GB/T 16751.2《中医临床诊疗术语·证候部分》→ `data/raw/gbt16751/`（主症/次症数据源）
-- 验收：全部冷启动源落盘且有 manifest
+#### C1 冷启动数据获取 ☑（C1.8 除外：GB/T 16751.2 无公开电子版，获取途径已登记，C2.4 人工结构化时按纸本/教材执行）
+- C1.1 下载 SymMap v2.0 七类 xlsx → `data/raw/symmap/` ✓
+- C1.2 下载 BATMAN-TCM 2.0 复方与关联 tsv → `data/raw/batman/` ✓（经 HuggingFace 官方镜像 f-galkin/batman2，batman_ingredients.csv >1GB 属二阶段内容暂缓）
+- C1.3 克隆 nmm-data 药典目录 csv → `data/raw/nmm/` ✓
+- C1.4 下载 OpenKG 174 方剂 xlsx → `data/raw/openkg/` ✓
+- C1.5 获取 GB/T 15657-2021 PDF（cacm.org.cn 公开版）→ `data/raw/gbt15657/` ✓（原址 404，经 Internet Archive 快照获取）
+- C1.6 旧项目已爬 txt 复制（中药/方剂）→ `data/raw/legacy/` ✓（1474 中药 + 704 方剂）
+- C1.7 manifest.jsonl 记录每源版本/日期/hash ✓（2190 条）
+- C1.8 获取 GB/T 16751.2《中医临床诊疗术语·证候部分》→ `data/raw/gbt16751/`（主症/次症数据源）◐ 途径登记于 sources.py 文档
+- 验收：全部冷启动源落盘且有 manifest ✓
 
 #### C2 禁忌与安全清单人工结构化 ☐
 - C2.1 十八反 3 组 37 味 → `data/curated/shiba_fan.csv`（药对+原文出处）
@@ -545,3 +545,5 @@ tcm-kg/
 | 2026-08-21 | B3+B6 容器与追踪 | ⏸/◐ | B3：compose + init_constraints.cypher（12 UNIQUE + 全文索引）交付，`docker compose config` 校验通过，但本机 Docker Desktop 守护进程未能自动启动（多次重试失败），`make up`/`SHOW CONSTRAINTS` 运行时验收待用户手动启动 Docker 后补做；B6：structlog（JSON/pretty 可切）+ Langfuse compose profile + SDK 安全降级（get_tracer）完成，B6.3 LLM 埋点按计划随 E3 统一封装接入，trace 验收顺延 |
 | 2026-08-21 | M1 门禁 | ◐ | make check 全绿 ✓；make up 待 Docker Desktop（见上行 B3）→ M1 判定暂缓，待 B3 运行时验收补做后通过 |
 | 2026-08-21 | 全项目代码审查 | ☑ | 逐文件审查本体/核心层/CLI/工程配置；**发现并修复 1 处文档-代码偏差**：FromSource.START_LABELS 原允许 Source→Source 边，违反 §3.2"Source 只作为值域"，已排除 SOURCE 并补回归测试；其余确认零偏差（枚举全集/实体关系计数/剂量隐藏矩阵/密钥安全/降级路径）；修复后 84 测试全绿 + schema 重新导出 |
+| 2026-08-23 | 审查遗留修复 | ☑ | .env.example 路径歧义澄清（backend/.env vs 根 .env 分工）；git 初始提交 7c0ff52（39 文件） |
+| 2026-08-23 | C1 冷启动数据获取 | ☑ | 实现 `tcm download`（pipeline/download.py + sources.py：SourceSpec 注册表 + httpx 流式下载 + 3 次重试 + sha256 manifest + 幂等跳过 + legacy 目录复制，浏览器 UA 兼容 openkg）；五源全部落盘：SymMap v2.0 七类 xlsx、BATMAN-TCM 2.0（HF 镜像 formulas 525MB + herbs）、nmm-data 616 条、OpenKG 174 方剂、GB/T 15657-2021 PDF（204 页，Wayback 快照）+ legacy 2178 txt；manifest.jsonl 2190 条；下载器 5 项单测（mock transport）全绿，总计 89 测试；C1.8（GB/T 16751.2）无公开电子版，登记途径随 C2.4 执行 |

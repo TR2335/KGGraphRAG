@@ -4,7 +4,13 @@
 当前为带帮助文档的占位实现，`tcm --help` 可查。
 """
 
+from pathlib import Path
+
 import typer
+
+from tcm_kg.core.logging import setup_logging
+from tcm_kg.pipeline.download import download_all
+from tcm_kg.pipeline.sources import ALL_SOURCES
 
 app = typer.Typer(
     name="tcm",
@@ -13,6 +19,9 @@ app = typer.Typer(
     add_completion=False,
 )
 
+# 项目根（backend/src/tcm_kg/cli.py -> tcm-kg/）
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
 
 def _stub(phase: str) -> None:
     typer.secho(f"尚未实现：将于 Phase {phase} 接入。", fg=typer.colors.YELLOW)
@@ -20,9 +29,39 @@ def _stub(phase: str) -> None:
 
 
 @app.command()
-def download() -> None:
+def download(
+    raw_dir: Path | None = typer.Option(  # noqa: B008
+        None, "--raw-dir", help="数据落盘目录（默认 <repo>/data/raw）。"
+    ),
+    legacy_src: Path | None = typer.Option(  # noqa: B008
+        None,
+        "--legacy-src",
+        help="旧项目已爬 txt 目录（默认 <repo>/../__001__clawler；不存在则跳过）。",
+    ),
+    force: bool = typer.Option(False, "--force", help="忽略本地已有文件强制重下。"),  # noqa: B008
+) -> None:
     """下载冷启动数据源（SymMap/BATMAN/nmm-data/OpenKG/国标 PDF）→ data/raw/（C1）。"""
-    _stub("C")
+    setup_logging(dev=True)
+    target_raw = raw_dir or (_REPO_ROOT / "data" / "raw")
+    legacy_default = _REPO_ROOT.parent / "__001__clawler"
+    legacy: Path | None
+    if legacy_src is not None:
+        legacy = legacy_src
+    elif legacy_default.is_dir():
+        legacy = legacy_default
+    else:
+        typer.secho(f"旧项目目录不存在，跳过 legacy 复制：{legacy_default}", fg=typer.colors.YELLOW)
+        legacy = None
+    stats = download_all(
+        ALL_SOURCES,
+        target_raw,
+        legacy_src=legacy,
+        force=force,
+    )
+    typer.echo(
+        f"完成：下载 {stats['downloaded']} 个文件，跳过（未变化）{stats['skipped']} 个，"
+        f"legacy 复制 {stats['legacy_copied']} 个 → {target_raw}"
+    )
 
 
 @app.command()
