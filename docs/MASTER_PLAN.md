@@ -264,14 +264,14 @@ L4 存储 graphdb/        Neo4j 驱动 + 仓储层
 - C1.8 获取 GB/T 16751.2《中医临床诊疗术语·证候部分》→ `data/raw/gbt16751/`（主症/次症数据源）◐ 途径登记于 sources.py 文档
 - 验收：全部冷启动源落盘且有 manifest ✓
 
-#### C2 禁忌与安全清单人工结构化 ☐
-- C2.1 十八反 3 组 37 味 → `data/curated/shiba_fan.csv`（药对+原文出处）
-- C2.2 十九畏 9 对 → `data/curated/shijiu_wei.csv`
-- C2.3 妊娠禁忌（禁/忌/慎三级）→ `data/curated/pregnancy_contra.csv`
-- C2.4 SymMap 233 证候的主症/次症结构化（依据 GB/T 16751.2 诊断标准）→ `data/curated/pattern_primary_symptoms.csv`（HAS_SYMPTOM.is_primary 数据源，辨证加权用）
-- C2.5 毒性排除清单：国务院《医疗用毒性药品管理办法》品种 + 药典大毒标记 → `data/curated/toxic_exclusion.csv`（L1 过滤依据，ADR-013；含生品/炮制品区分标记）
-- C2.6 双人交叉核对（用户抽查）
-- 验收：条目数与权威文献一致；用户抽检通过
+#### C2 禁忌与安全清单人工结构化 ◐（C2.1/2/3/5 初稿完成待 C2.6 用户抽查；C2.4 挂起）
+- C2.1 十八反 3 组 37 味 → `data/curated/shiba_fan.csv`（药对+原文出处）✓ 初稿 38 味（按药典 2020 独立条目展开：含炮制品条目法半夏/姜半夏/清半夏/制川乌/制草乌/炙甘草/红参与红大戟，与通行"37 味"口径差异已在执行日志说明）
+- C2.2 十九畏 9 对 → `data/curated/shijiu_wei.csv` ✓ 初稿 9 对（犀角/密陀僧药典未收载，仅文献级记载边）
+- C2.3 妊娠禁忌（禁/忌/慎三级）→ `data/curated/pregnancy_contra.csv` ✓ 初稿 73 味（禁用 44 + 慎用 29，药典 2020【注意】项口径）
+- C2.4 SymMap 233 证候的主症/次症结构化（依据 GB/T 16751.2 诊断标准）→ `data/curated/pattern_primary_symptoms.csv`（HAS_SYMPTOM.is_primary 数据源，辨证加权用）⏸ 依赖 GB/T 16751.2（无公开电子版），随 C3/C6 数据管线推进时按纸本/教材批量结构化
+- C2.5 毒性排除清单：国务院《医疗用毒性药品管理办法》品种 + 药典大毒标记 → `data/curated/toxic_exclusion.csv`（L1 过滤依据，ADR-013；含生品/炮制品区分标记）✓ 初稿：官方 28 种逐字（国务院令第 23 号 nhc.gov.cn 原文）+ 炮制品/有毒药 22 行（L2 分级参考），l1_excluded 语义单测锁定
+- C2.6 双人交叉核对（用户抽查）⏸ 待用户抽查四个 CSV
+- 验收：条目数与权威文献一致 ✓（单测锁定：28 种官方目录逐字、9 对、三组十八反、PregnancyLevel/Toxicity 枚举零偏差）；用户抽检 ⏸
 
 #### C3 解析归一管线 ☐
 - C3.1 SourceParser 抽象：每源一个 parser 类 → 统一中间格式 JSONL（对齐 A8 本体模型）
@@ -547,3 +547,4 @@ tcm-kg/
 | 2026-08-21 | 全项目代码审查 | ☑ | 逐文件审查本体/核心层/CLI/工程配置；**发现并修复 1 处文档-代码偏差**：FromSource.START_LABELS 原允许 Source→Source 边，违反 §3.2"Source 只作为值域"，已排除 SOURCE 并补回归测试；其余确认零偏差（枚举全集/实体关系计数/剂量隐藏矩阵/密钥安全/降级路径）；修复后 84 测试全绿 + schema 重新导出 |
 | 2026-08-23 | 审查遗留修复 | ☑ | .env.example 路径歧义澄清（backend/.env vs 根 .env 分工）；git 初始提交 7c0ff52（39 文件） |
 | 2026-08-23 | C1 冷启动数据获取 | ☑ | 实现 `tcm download`（pipeline/download.py + sources.py：SourceSpec 注册表 + httpx 流式下载 + 3 次重试 + sha256 manifest + 幂等跳过 + legacy 目录复制，浏览器 UA 兼容 openkg）；五源全部落盘：SymMap v2.0 七类 xlsx、BATMAN-TCM 2.0（HF 镜像 formulas 525MB + herbs）、nmm-data 616 条、OpenKG 174 方剂、GB/T 15657-2021 PDF（204 页，Wayback 快照）+ legacy 2178 txt；manifest.jsonl 2190 条；下载器 5 项单测（mock transport）全绿，总计 89 测试；C1.8（GB/T 16751.2）无公开电子版，登记途径随 C2.4 执行 |
+| 2026-08-23 | C2 安全清单结构化 | ◐ | C2.1 十八反 38 味（药典 2020 独立条目展开，与通行 37 味口径差异 = 炮制品独立条目 + 红大戟，已在 CSV basis 列与文档注明）；C2.2 十九畏 9 对（犀角/密陀僧仅文献级）；C2.3 妊娠禁忌 73 味（药典【注意】项口径，初稿）；C2.5 毒性排除 50 行 = 官方 28 种（国务院令第 23 号 nhc.gov.cn 原文逐字核对）+ 炮制品/有毒药 22 行 L2 参考；校验单测 6 项（官方 28 种逐字、9 对、三组结构、枚举零偏差、L1 语义预演：半夏/法半夏、附子/黑顺片 生熟区分）；95 测试全绿；**待办：C2.6 用户抽查四 CSV + C2.4 随 GB/T 16751.2 纸本推进** |
