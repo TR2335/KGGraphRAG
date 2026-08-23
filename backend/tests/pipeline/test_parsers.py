@@ -4,10 +4,13 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from tcm_kg.ontology import ENTITY_MODELS, RELATION_MODELS, Flavor, Nature, Toxicity
 from tcm_kg.pipeline.parse import run_parser
+from tcm_kg.pipeline.parsers.batman import BatmanParser
 from tcm_kg.pipeline.parsers.curated import CuratedParser
+from tcm_kg.pipeline.parsers.gbt import Gbt15657Parser
 from tcm_kg.pipeline.parsers.nmm import NmmParser
 from tcm_kg.pipeline.parsers.openkg import OpenKGParser
 from tcm_kg.pipeline.parsers.symmap import SymMapParser, parse_meridians, parse_properties
@@ -233,6 +236,129 @@ def test_nmm_parser(tmp_path: Path) -> None:
     )
     assert herb["record"]["name"] == "人参"
     assert herb["record"]["latin"] == "Ginseng Radix et Rhizoma"
+
+
+# ---------- BATMAN parser ----------
+
+
+def _write_batman_fixtures(raw_dir: Path) -> None:
+    out = raw_dir / "batman"
+    out.mkdir(parents=True)
+    herbs = (
+        "UID\tpref_name\tdescription\tsynonyms\tingredients\tformulas\n"
+        "herbs:HUANG QI\tHUANG QI\t\t['HUANG QI', '黄芪', 'Astragalus*']\t[]\t[]\n"
+        "herbs:JIU LI XIANG\tJIU LI XIANG\t\t['JIU LI XIANG', '九里香']\t[]\t[]\n"
+        "herbs:TANG MU XUN\tTANG MU XUN\t\t['TANG MU XUN', 'Thomson cowparsnip*']\t[]\t[]\n"
+    )
+    (out / "batman_herbs.csv").write_text(herbs, encoding="utf-8")
+    formulas = (
+        "UID\tpref_name\tdescription\tsynonyms\tingredients\therbs\n"
+        "formulas:A AI WAN\tA AI WAN\t\t['阿艾丸']\t[]"
+        "\t['HUANG QI', 'JIU LI XIANG', 'TANG MU XUN']\n"
+        "formulas:A AI WAN\tA AI WAN\t\t['阿艾丸']\t[]\t['HUANG QI']\n"
+        "formulas:ZHI BAI\tZHI BAI\t\t['ZHI BAI']\t[]\t['HUANG QI']\n"
+    )
+    (out / "batman_formulas.csv").write_text(formulas, encoding="utf-8")
+
+
+def test_batman_parser(tmp_path: Path) -> None:
+    """拼音→中文映射、未映射隔离、方剂去重、无中文名回退拼音。"""
+    _write_batman_fixtures(tmp_path)
+    stats = run_parser(BatmanParser, tmp_path, tmp_path / "parsed")
+
+    # Formula：阿艾丸（去重）+ ZHI BAI（无中文回退拼音）+ Source
+    assert stats.entities == {"Source": 1, "Formula": 2}
+    # COMPOSED_OF：行1（黄芪+九里香 命中，TANG MU XUN 隔离）+ 行2（重复方剂，黄芪再出边）
+    # + 行3（ZHI BAI 方，黄芪）= 4 条有效
+    assert stats.relations == {"COMPOSED_OF": 4}
+    assert stats.quarantined == 1
+
+    lines = (tmp_path / "parsed" / "src-batman.jsonl").read_text(encoding="utf-8").splitlines()
+    envelopes = [json.loads(line) for line in lines]
+    formulas = [e for e in envelopes if e.get("label") == "Formula"]
+    by_name = {f["record"]["name"]: f["record"] for f in formulas}
+    assert by_name["阿艾丸"]["pinyin"] == "A AI WAN"
+    assert "九里香" not in by_name["阿艾丸"]["aliases"]  # 中文名不重复入 aliases
+    assert by_name["ZHI BAI"]["name"] == "ZHI BAI"  # 拼音回退
+    # 隔离清单内容
+    q_lines = (
+        (tmp_path / "parsed" / "src-batman.quarantine.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    quarantines = [json.loads(line) for line in q_lines]
+    assert quarantines[0]["reason"] == "unmapped_pinyin_herb:TANG MU XUN"
+    assert quarantines[0]["raw"]["formula"] == "阿艾丸"
+
+
+def test_batman_is_chinese() -> None:
+    from tcm_kg.pipeline.parsers.batman import first_chinese, is_chinese
+
+    assert is_chinese("黄芪")
+    assert is_chinese("（而火）炷丹")
+    assert not is_chinese("HUANG QI")
+    assert not is_chinese("Astragalus*")
+    assert first_chinese(["HUANG QI", "黄芪", "Astragalus*"]) == "黄芪"
+    assert first_chinese(["A", "B"]) is None
+
+
+# ---------- GB/T 15657 parser（真实 PDF，读项目 data/raw/gbt15657） ----------
+
+
+def lines_of(tmp_path: Path) -> list[str]:
+    return (tmp_path / "src-gbt15657.jsonl").read_text(encoding="utf-8").splitlines()
+
+
+def _category_count(lines: list[str], prefix: str) -> int:
+    """某标识符前缀（A/B/C）的类目 Category 数（tree_path 前缀匹配）。"""
+    count = 0
+    for line in lines:
+        envelope = json.loads(line)
+        if envelope.get("label") == "Category" and envelope["record"]["tree_path"].startswith(
+            prefix
+        ):
+            count += 1
+    return count
+
+
+def test_gbt_parser_real_pdf(tmp_path: Path) -> None:
+    """真实 GB/T PDF：码数与官方一致（A 1369 / B 2060 / C 1168），树/边语义正确。"""
+    raw_source = Path(__file__).resolve().parents[3] / "data" / "raw"
+    gbt_dir = raw_source / "gbt15657"
+    if not (gbt_dir / Gbt15657Parser.FILE).exists():
+        pytest.skip("GB/T PDF 未下载（tcm download）")
+
+    stats = run_parser(Gbt15657Parser, raw_source, tmp_path)
+    # 官方计数口径（前言）：1369 病（含 113 类目词）/ 2060 证候（含 406 类目词）
+    # → 类目词建 Category、其余建实体，两者之和与官方总数对账
+    assert stats.entities["DiseaseTCM"] + _category_count(lines_of(tmp_path), "A") == 1369
+    assert stats.entities["Pattern"] + _category_count(lines_of(tmp_path), "B") == 2060
+    assert stats.entities["TreatmentMethod"] + _category_count(lines_of(tmp_path), "C") == 1168
+    assert stats.entities["Category"] > 400
+    # A/B 实体挂 BELONGS_TO（治法 C 码不在定义域）
+    assert stats.relations["BELONGS_TO"] == stats.entities["DiseaseTCM"] + stats.entities["Pattern"]
+    assert stats.quarantined == 0
+
+    # 抽样验证树路径与边语义
+    lines = lines_of(tmp_path)
+    envelopes = [json.loads(line) for line in lines]
+    diseases = {
+        e["record"]["name"]: e["record"] for e in envelopes if e.get("label") == "DiseaseTCM"
+    }
+    assert diseases["感冒"]["code"] == "A01.01.01"
+    assert diseases["暑脱"]["code"] == "A01.01.02.03.01"
+    belongs = [e for e in envelopes if e.get("type") == "BELONGS_TO"]
+    ganmao = next(e for e in belongs if e["record"]["start"]["name"] == "感冒")
+    assert ganmao["record"]["end"]["name"] == "外感时令类病"
+    assert ganmao["record"]["start"]["label"] == "DiseaseTCM"
+    patterns = {e["record"]["name"]: e["record"] for e in envelopes if e.get("label") == "Pattern"}
+    assert patterns["气滞痰凝证"]["code"] == "B03.01.01.02.02.04"
+    methods = {
+        e["record"]["name"]: e["record"] for e in envelopes if e.get("label") == "TreatmentMethod"
+    }
+    # 实体数 = 1168 - 治法类目数（C 码带点条目建 Category）
+    assert len(methods) == stats.entities["TreatmentMethod"]
+    assert methods["理气健脾"]["code"].startswith("C02.")
 
 
 # ---------- curated parser（真实清单，读项目 data/curated） ----------

@@ -6,7 +6,9 @@ from pathlib import Path
 
 from tcm_kg.core.logging import get_logger
 from tcm_kg.pipeline.parsers.base import SourceParser
+from tcm_kg.pipeline.parsers.batman import BatmanParser
 from tcm_kg.pipeline.parsers.curated import CuratedParser
+from tcm_kg.pipeline.parsers.gbt import Gbt15657Parser
 from tcm_kg.pipeline.parsers.nmm import NmmParser
 from tcm_kg.pipeline.parsers.openkg import OpenKGParser
 from tcm_kg.pipeline.parsers.symmap import SymMapParser
@@ -18,6 +20,8 @@ PARSERS: dict[str, type[SourceParser]] = {
     "nmm": NmmParser,
     "openkg": OpenKGParser,
     "curated": CuratedParser,
+    "batman": BatmanParser,
+    "gbt15657": Gbt15657Parser,
 }
 
 
