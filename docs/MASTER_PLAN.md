@@ -298,7 +298,7 @@ L4 存储 graphdb/        Neo4j 驱动 + 仓储层
 - C5.3 质量报告 + 修复项
 - 验收：质量报告归档；修复项闭环
 
-#### C6 对齐·召回 ☑（本地 bge-m3：用户目录 C:\Users\YX66v\Desktop\Model\bge-m3，FlagEmbedding 加载）
+#### C6 对齐·召回 ☑（bge-m3：默认使用 `BAAI/bge-m3`，也支持通过环境变量配置本地缓存目录，FlagEmbedding 加载）
 - C6.1 候选池：全部 canonical name + alias 用 bge-m3 嵌入（内存索引）✓ pipeline/embedding.py（Embedder 协议 + FlagModel 实现，本地模型目录缺 1_Pooling 故走 FlagEmbedding 而非 sentence-transformers）+ build_pool（parsed JSONL → 池，canonical+alias 全入，同源去重跨源保留）
 - C6.2 每新实体召回 top-10 候选 ✓ recall_topk（分块点积防 3.6GB 全量矩阵，sim≥0.45 候选线实测标定）+ candidate_pairs（i<j 去重、同实体内部对排除）
 - C6.3 召回评估：人工标 50 对算召回率 ✓ evaluate_recall（labeled_pairs.csv 可选输入）；**人工标注 50 对待用户参与**

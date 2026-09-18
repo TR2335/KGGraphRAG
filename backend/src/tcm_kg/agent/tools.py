@@ -1,3 +1,19 @@
+# ===================================================================
+# 文件：tools.py
+# 用途：Agent 六工具集（检索/药材/方剂/辨证/配伍禁忌/只读Cypher）
+# 所属层级：agent 层（E1 最小工具集 · Agent 与图谱交互的唯一接口）
+# 核心功能：
+#   1. search_entities 实体检索（名称/别名）
+#   2. get_herb 药材详情（性味归经毒性，经 sanitize_herb 消毒）
+#   3. get_formula 方剂详情 + 组成（经 sanitize_formula 含剂量消毒）
+#   4. match_patterns 辨证（主症必配 + 次症加权）
+#   5. check_contraindications 配伍禁忌（十八反/十九畏/妊娠）
+#   6. run_cypher 只读 Cypher（白名单 + 危险词扫描 + 兜底消毒）
+#   所有查询结果经 sanitizer 消毒后才输出
+# 如何使用：
+#   构造 AgentTools(repo)，由 Agent 循环按名调度；repo 可注入 FakeRepo 用于测试。
+# ===================================================================
+
 """E1 Agent 工具集（六工具）：图谱查询 → 消毒后结构化输出。
 
 工具（MASTER_PLAN E1 最小集）：
@@ -14,6 +30,7 @@
 from typing import Any, Protocol
 
 from tcm_kg.agent.sanitizer import sanitize_cypher_rows, sanitize_formula, sanitize_herb
+from tcm_kg.api.contracts import Evidence
 from tcm_kg.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -46,14 +63,65 @@ class GraphRepo(Protocol):
     def run(self, query: str, **params: Any) -> list[dict[str, Any]]: ...
 
 
+# 六工具实现：封装图谱查询并在出口做安全消毒（Agent 调用图谱的唯一入口）
 class AgentTools:
     """六工具实现（图谱查询 + 安全消毒）。"""
 
-    def __init__(self, repo: GraphRepo):
+    # 注入图仓储 repo；工具方法通过 self._repo.run 执行参数化 Cypher
+    def __init__(self, repo: GraphRepo, *, allow_raw_cypher: bool = True):
         self._repo = repo
+        self._allow_raw_cypher = allow_raw_cypher
+
+    def ready(self) -> bool:
+        """供 readiness 探针使用，FakeRepo 不实现时按可用处理。"""
+        ping = getattr(self._repo, "ping", None)
+        return bool(ping()) if callable(ping) else True
+
+    def graph_snapshot(self, limit: int = 120) -> dict[str, list[dict[str, Any]]]:
+        """领域化图谱快照；前端不再通过 Agent 执行任意 Cypher。"""
+        safe_limit = max(1, min(int(limit), 2000))
+        nodes = self._repo.run(
+            "MATCH (n) RETURN labels(n)[0] AS label, n.name AS name, "
+            "n.toxicity AS toxicity, n.safety_level AS safety_level LIMIT $limit",
+            limit=safe_limit,
+        )
+        edges = self._repo.run(
+            "MATCH (a)-[r]->(b) RETURN a.name AS source, type(r) AS relation, "
+            "b.name AS target LIMIT $limit",
+            limit=safe_limit * 2,
+        )
+        names = {n.get("name") for n in nodes}
+        return {
+            "nodes": nodes,
+            "edges": [e for e in edges if e.get("source") in names and e.get("target") in names],
+        }
+
+    def entity_neighbors(self, label: str, name: str, limit: int = 50) -> list[dict[str, Any]]:
+        """查询实体一跳邻居；标签只接受字母数字下划线，避免拼接注入。"""
+        import re
+
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,40}", label):
+            raise ValueError("非法实体标签")
+        return self._repo.run(
+            f"MATCH (n:{label} {{name: $name}})-[r]-(m) "
+            "RETURN labels(m)[0] AS label, m.name AS name, type(r) AS relation "
+            "LIMIT $limit",
+            name=name,
+            limit=max(1, min(int(limit), 200)),
+        )
+
+    def graph_stats(self) -> dict[str, Any]:
+        """返回数据规模，供运营页和发布检查使用。"""
+        labels = getattr(self._repo, "counts_by_label", None)
+        relations = getattr(self._repo, "counts_by_rel", None)
+        return {
+            "labels": labels() if callable(labels) else {},
+            "relations": relations() if callable(relations) else {},
+        }
 
     # ---------- 工具 1：实体检索 ----------
 
+    # 按名称/别名跨多标签检索实体，返回含毒性与安全级标记的精简列表
     def search_entities(self, name: str, limit: int = 10) -> list[dict[str, Any]]:
         """按名称/别名检索实体（含毒性与安全级标记）。"""
         rows = self._repo.run(
@@ -75,8 +143,27 @@ class AgentTools:
         )
         return rows
 
+    def search_evidence(self, query: str, limit: int = 10) -> list[Evidence]:
+        """把结构化实体检索转换成 API/Agent 可引用的 Evidence。"""
+        rows = self.search_entities(query, limit=limit)
+        return [
+            Evidence(
+                evidence_id=f"entity:{row.get('label', 'Unknown')}:{row.get('name', '')}",
+                evidence_type="entity",
+                entity_label=row.get("label"),
+                entity_name=row.get("name"),
+                text=str(row.get("name") or ""),
+                metadata={
+                    "toxicity": row.get("toxicity"),
+                    "safety_level": row.get("safety_level"),
+                },
+            )
+            for row in rows
+        ]
+
     # ---------- 工具 2：药材详情 ----------
 
+    # 查药材详情（性味归经毒性功效），无结果返回 None，命中即经 sanitize_herb 消毒
     def get_herb(self, name: str) -> dict[str, Any] | None:
         """药材详情（性味归经毒性 + 功效），经安全消毒。"""
         rows = self._repo.run(
@@ -105,7 +192,7 @@ class AgentTools:
             """
             MATCH (f:Formula {name: $name})
             OPTIONAL MATCH (f)-[c:COMPOSED_OF]->(h:Herb)
-            OPTIONAL MATCH (f)-[:TREATS_PATTERN]->(p:Pattern)
+            OPTIONAL MATCH (f)-[:TREATS]->(p:Pattern)
             OPTIONAL MATCH (f)-[:TREATS_DISEASE]->(d:DiseaseTCM)
             RETURN f.name AS name, f.efficacy AS efficacy, f.usage AS usage,
                    f.source_book AS source_book, f.safety_level AS safety_level,
@@ -168,8 +255,8 @@ class AgentTools:
             """
             UNWIND $herbs AS a
             UNWIND $herbs AS b
-            MATCH (x:Herb {name: a})-[c:CONTRAINDICATED_WITH]->(y:Herb {name: b})
-            WHERE a <> b AND id(x) < id(y)
+            MATCH (x:Herb {name: a})-[c:CONTRAINDICATED_WITH]-(y:Herb {name: b})
+            WHERE a < b
             RETURN a, b, c.type AS contra_type, c.verse AS verse
             """,
             herbs=herbs,
@@ -211,12 +298,15 @@ class AgentTools:
 
     # ---------- 工具 6：只读 Cypher（text2cypher 兜底） ----------
 
+    # 执行只读 Cypher（text2cypher 兜底）：首子句白名单 + 全串危险词扫描 + E1.7 兜底消毒
     def run_cypher(self, query: str, limit_rows: int = 50) -> list[dict[str, Any]]:
         """执行只读 Cypher（白名单 + 危险词全串扫描 + E1.7 兜底消毒）。
 
         拒绝：首子句不在白名单，或全串含写操作关键词
         （MATCH 开头仍可能携带 DETACH DELETE，必须全串扫描）。
         """
+        if not self._allow_raw_cypher:
+            raise PermissionError("生产 Agent 未开放原始 Cypher，请使用领域检索工具")
         normalized = " ".join(query.strip().split())
         first_word = normalized.split(" ", 1)[0].upper() if normalized else ""
         if first_word not in _READONLY_ALLOWED:

@@ -1,3 +1,17 @@
+# ===================================================================
+# 文件：cli.py
+# 用途：命令行接口，提供 tcm download/parse/extract/align/load/reindex/chat/serve
+#       等子命令，是数据管线和服务的统一入口
+# 所属层级：CLI 入口层（B7 骨架 · 串联 Phase C 数据管线与 Phase E/F 服务）
+# 核心功能：
+#   - download 下载冷启动数据源、parse 解析归一为统一 JSONL、extract LLM 结构化抽取
+#   - align 实体对齐（召回+精判+审核队列）、load 入库加载（含 L1/L2 安全过滤）
+#   - reindex 重建向量索引、chat 命令行问答、serve 启动 FastAPI 服务
+# 如何使用：
+#   安装后执行 `tcm --help` 查看子命令；如 `tcm serve --port 8000`、`tcm load`、
+#   `tcm chat`；pyproject [project.scripts] tcm 指向 main()。
+# ===================================================================
+
 """tcm CLI（B7 骨架）：数据管线与服务入口。
 
 子命令在 Phase C（数据管线）/ Phase E（Agent）逐步接入实现；
@@ -13,17 +27,19 @@ from tcm_kg.pipeline.download import download_all
 from tcm_kg.pipeline.parse import PARSERS, format_report, parse_cli
 from tcm_kg.pipeline.sources import ALL_SOURCES
 
+# Typer 应用主对象：注册所有 tcm 子命令，无参数时打印帮助
 app = typer.Typer(
     name="tcm",
-    help="本草通 2.0（tcm-kg）：中医知识图谱数据管线与服务 CLI",
+    help="本草通 2.0（tcm-kgs）：中医知识图谱数据管线与服务 CLI",
     no_args_is_help=True,
     add_completion=False,
 )
 
-# 项目根（backend/src/tcm_kg/cli.py -> tcm-kg/）
+# 项目根（backend/src/tcm_kg/cli.py -> tcm-kgs/）
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+# 占位子命令实现：未接入阶段打印提示并以非零码退出
 def _stub(phase: str) -> None:
     typer.secho(f"尚未实现：将于 Phase {phase} 接入。", fg=typer.colors.YELLOW)
     raise typer.Exit(code=1)
@@ -65,6 +81,7 @@ def download(
     )
 
 
+# 解析归一：各源 → 统一中间 JSONL（data/parsed）
 @app.command()
 def parse(
     source: str = typer.Option(  # noqa: B008
@@ -90,6 +107,7 @@ def parse(
     typer.echo(f"输出 → {target_out}")
 
 
+# LLM 结构化抽取（旧项目 txt + 药典文本，带 provenance）→ data/extracted
 @app.command()
 def extract(
     source: str = typer.Option(  # noqa: B008
@@ -139,6 +157,7 @@ def extract(
     typer.echo(f"输出 → {target_out}")
 
 
+# 实体对齐：召回 + 精判 + 审核队列（可选 LLM 精判，默认规则）→ data/aligned
 @app.command()
 def align(
     label: str = typer.Option(  # noqa: B008
@@ -208,6 +227,7 @@ def align(
     )
 
 
+# 入库加载（100 条垂直切片，含 L1 安全过滤与 L2 分级推导）→ Neo4j
 @app.command()
 def load(
     parsed_dir: Path | None = typer.Option(  # noqa: B008
@@ -244,12 +264,14 @@ def load(
     typer.echo(f"排除报告 → {target_report}")
 
 
+# 重建向量索引：bge-m3 嵌入 + HNSW（占位，待接入）
 @app.command()
 def reindex() -> None:
     """重建向量索引：bge-m3 嵌入 + HNSW（C10）。"""
     _stub("C")
 
 
+# 命令行问答：交互式调用 Agent（LLM 未配置时降级规则 Agent）
 @app.command()
 def chat() -> None:
     """命令行问答（Agent 交互；LLM 未配置时规则 Agent）。"""
@@ -287,6 +309,7 @@ def chat() -> None:
         typer.echo(f"\n{answer}\n")
 
 
+# 启动 FastAPI 服务（uvicorn 托管 create_default_app）
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="监听地址。"),  # noqa: B008
@@ -302,6 +325,7 @@ def serve(
     uvicorn.run(create_default_app(), host=host, port=port)
 
 
+# CLI 入口：pyproject [project.scripts] tcm 指向此函数，转发给 Typer app
 def main() -> None:
     """入口（pyproject [project.scripts] tcm 指向此函数）。"""
     app()

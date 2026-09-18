@@ -1,3 +1,14 @@
+# ============================================================
+# 文件用途：本草通 2.0（tcm-kgs）Python 项目配置
+# 核心功能：
+#   - 定义项目依赖：FastAPI / Neo4j / LangGraph / Pydantic / Langfuse / structlog 等
+#   - 配置质量工具链：ruff（lint + format）、mypy strict（类型检查）、pytest（测试）
+#   - 声明 CLI 入口：tcm 命令（tcm_kg.cli:main），提供 load / serve 等子命令
+# 如何使用：
+#   make sync              # uv sync 安装依赖
+#   uv run tcm --help      # 查看 CLI 子命令
+#   make check             # 质量门禁：ruff + mypy strict + pytest 全绿
+# ============================================================
 [project]
 name = "tcm-kg"
 version = "0.1.0"

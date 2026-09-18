@@ -1,3 +1,17 @@
+# ===================================================================
+# 文件：graph.py
+# 用途：Agent 循环实现，含 ToolLoopAgent（LLM 驱动多步工具调用）
+#       与 RuleBasedAgent（规则路由降级模式），含 E7 安全兜底
+# 所属层级：agent 层（E3 · LangGraph 语义的 tool-loop 薄封装）
+# 核心功能：
+#   - ToolLoopAgent：LLM 输出 JSON 决策调工具或直接作答，循环至产出答案或达步数上限
+#   - RuleBasedAgent：无 LLM 时的离线降级，按问题关键词路由到对应工具并模板化回答
+#   - E7 兜底：最终答案含 MASK/毒性但缺警示 → 追加标准就医警示文案
+# 如何使用：
+#   构造 ToolLoopAgent(llm, tools) 或 RuleBasedAgent(tools)，调用 await agent.answer(question)
+#   返回字符串答案；LLM 依赖可注入，无配置时自动降级为规则 Agent。
+# ===================================================================
+
 """E3 Agent 循环（LangGraph tool-loop）+ E7 安全兜底。
 
 架构（ADR-002 薄封装）：
@@ -72,6 +86,7 @@ class ChatLLM(Protocol):
     async def chat(self, messages: list[dict[str, str]]) -> str: ...
 
 
+# LLM 驱动的 tool-loop Agent：LLM 输出 JSON 调工具或直接作答，循环至产出答案或达步数上限
 class ToolLoopAgent:
     """E3 Agent（LangGraph 语义的 tool-loop 薄封装）。
 
@@ -85,6 +100,7 @@ class ToolLoopAgent:
         self._tools = tools
         self._max_steps = max_steps
 
+    # 主循环：LLM 输出 JSON 决策（调工具/直接作答），工具结果回填消息，最终经 E7 兜底返回
     async def answer(self, question: str) -> str:
         messages: list[dict[str, str]] = [
             {
@@ -175,7 +191,15 @@ class RuleBasedAgent:
                     )
                 return "未匹配到证候，请确认症状名称或补充更多症状。"
         # 禁忌路由
-        if "禁忌" in question or "相反" in question or "配伍" in question:
+        if (
+            "禁忌" in question
+            or "相反" in question
+            or "配伍" in question
+            or "一起用" in question
+            or "同用" in question
+            or "同服" in question
+            or "合用" in question
+        ):
             herbs = self._extract_names(question)
             if len(herbs) >= 2:
                 result = self._tools.check_contraindications(herbs)
@@ -224,6 +248,7 @@ class RuleBasedAgent:
         "尿黄",
     )
 
+    # 提取症状列表：优先取引号内名称，否则从常见症状词表中匹配命中项
     def _extract_symptoms(self, question: str) -> list[str]:
         quoted = self._extract_names(question)
         if quoted:
@@ -303,6 +328,7 @@ class RuleBasedAgent:
         parts.append("以上为知识查询结果，不构成医疗建议，请由执业中医师确认。")
         return "\n".join(parts)
 
+    # 配伍禁忌结果格式化：列出冲突/妊娠禁忌/毒性提示，无冲突则提示仍需医师确认
     def _format_contraindication(self, d: dict[str, Any]) -> str:
         parts = []
         if d.get("conflicts"):

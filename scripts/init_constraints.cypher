@@ -1,3 +1,13 @@
+// ============================================================
+// 文件用途：本草通 2.0（tcm-kg）Neo4j 数据库初始化脚本
+// 核心功能：为知识图谱的 12 类实体（Herb/Formula/DiseaseTCM/Pattern/
+//          SymptomTCM/DiseaseWM/SymptomWM/TreatmentMethod/Effect/Component/Source/Category）
+//          创建 name 字段的 UNIQUE 唯一约束，保证图谱数据完整性与幂等入库
+// 如何使用：
+//   make init-db                  # Linux/macOS（GNU make）
+//   .\scripts\tasks.ps1 init-db   # Windows PowerShell
+//   验证：SHOW CONSTRAINTS
+// ============================================================
 // B3.3：12 类实体 name UNIQUE 约束（对应 ontology-design.md §2）。
 // 应用方式：make init-db（Windows: .\scripts\tasks.ps1 init-db）
 // 验证方式：SHOW CONSTRAINTS

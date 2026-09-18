@@ -8,45 +8,58 @@
   含"有毒"级药材 → caution；仅小毒/无毒 → safe。
 """
 
-from enum import StrEnum
-from typing import ClassVar, Literal
+# ============================================================
+# 文件：entities.py
+# 用途：12 类实体的 Pydantic 模型定义层
+# 所属层级：tcm_kg.ontology（本体层 —— 单一事实源代码化）
+# 核心功能：每个实体对应知识图谱中的一个节点标签（Herb/Formula/DiseaseTCM 等），
+#          定义属性表、必填项与枚举约束；所有实体统一携带 provenance（§5）
+# 如何使用：被加载器实例化后写入 Neo4j；被 API 层用于序列化校验；
+#          通过 __init__.py 统一导出；schema 变更先改文档再改代码（§6）
+# ============================================================
 
-from pydantic import BaseModel, ConfigDict, Field
+#  12 类实体的 Pydantic 模型定义层 是整个中医知识图谱项目的核心数据结构定义文件。
+# pydantic 定义层
 
-from tcm_kg.ontology.enums import (
-    DosageForm,
-    Flavor,
-    FormulaType,
-    Meridian,
-    Nature,
-    PatternCategory,
-    PregnancyLevel,
-    SafetyLevel,
-    SourceType,
-    Toxicity,
+from enum import StrEnum  # 标准库：字符串枚举基类（EntityType 用）
+from typing import ClassVar, Literal  # 标准库：类级常量注解与字面量类型
+
+from pydantic import BaseModel, ConfigDict, Field  # Pydantic：模型基类/配置/字段定义
+
+from tcm_kg.ontology.enums import (  # 本体枚举：各实体字段的术语约束来源
+    DosageForm,  # 剂型枚举
+    Flavor,  # 药味枚举
+    FormulaType,  # 方剂类型枚举
+    Meridian,  # 归经枚举
+    Nature,  # 药性枚举
+    PatternCategory,  # 证候分类枚举
+    PregnancyLevel,  # 妊娠禁忌分级枚举
+    SafetyLevel,  # 方剂安全分级枚举
+    SourceType,  # 知识来源类型枚举
+    Toxicity,  # 毒性分级枚举
 )
-from tcm_kg.ontology.provenance import Provenance
+from tcm_kg.ontology.provenance import Provenance  # 溯源四元组模型（§5）
 
 
 class EntityType(StrEnum):
     """实体 Label 总表（12 类，§2）。"""
 
-    HERB = "Herb"
-    FORMULA = "Formula"
-    DISEASE_TCM = "DiseaseTCM"
-    PATTERN = "Pattern"
-    SYMPTOM_TCM = "SymptomTCM"
-    DISEASE_WM = "DiseaseWM"
-    SYMPTOM_WM = "SymptomWM"
-    TREATMENT_METHOD = "TreatmentMethod"
-    EFFECT = "Effect"
-    COMPONENT = "Component"
-    SOURCE = "Source"
-    CATEGORY = "Category"
+    HERB = "Herb" # 中药（饮片级，§2.1） # § 是设计文档中的章节编号 引用对应的 2.1章节
+    FORMULA = "Formula"  # 方剂（§2.2）
+    DISEASE_TCM = "DiseaseTCM"  # 疾病（TCM 级别，§2.3）
+    PATTERN = "Pattern"  # 证候（§4：8 类，排除韩医四象）
+    SYMPTOM_TCM = "SymptomTCM" # 症状（TCM 级别，§2.4） TCM中医
+    DISEASE_WM = "DiseaseWM" # 疾病（WM 级别，§2.5） WM西医
+    SYMPTOM_WM = "SymptomWM" # 症状（WM 级别，§2.6）
+    TREATMENT_METHOD = "TreatmentMethod" # 治疗方法（§2.7）
+    EFFECT = "Effect" # 作用（§2.8）
+    COMPONENT = "Component" # 组成（§2.9）
+    SOURCE = "Source" # 知识来源（§2.11）
+    CATEGORY = "Category" # 证候分类（§4：8 类，排除韩医四象）
 
 
 class EntityBase(BaseModel):
-    """实体公共基类：统一携带 provenance（§5）；禁止未定义属性（防 schema 漂移）。"""
+
 
     model_config = ConfigDict(extra="forbid")
 
@@ -56,7 +69,7 @@ class EntityBase(BaseModel):
 
 
 class Herb(EntityBase):
-    """中药（饮片级，§2.1）。规范名以 2020 药典收载名为准（UNIQUE）。"""
+
 
     LABEL: ClassVar[EntityType] = EntityType.HERB
 
@@ -84,6 +97,8 @@ class Herb(EntityBase):
     )
 
 
+# 方剂实体：≥2 味药组成的处方单元；字段含 source_book/efficacy/formula_type/
+# dosage_form/safety_level 等（§2.2；中成药以 formula_type 属性建模，ADR-011）
 class Formula(EntityBase):
     """方剂（§2.2）：≥2 味药组成的处方单元（含经方/时方/中成药）。
 
@@ -92,7 +107,7 @@ class Formula(EntityBase):
     它们在 L1 数据层即被整体过滤，根本不入库（ADR-013）。
     """
 
-    LABEL: ClassVar[EntityType] = EntityType.FORMULA
+    LABEL: ClassVar[EntityType] = EntityType.FORMULA  # 节点 Label：方剂
 
     name: str = Field(min_length=1, description="规范名（UNIQUE）")
     aliases: list[str] = Field(default_factory=list, description="别名")
@@ -110,10 +125,11 @@ class Formula(EntityBase):
     )
 
 
+# 中医疾病实体：GB/T 15657 A 码标准名；核心字段含 name/code/icd11_code/category_path（§2.3）
 class DiseaseTCM(EntityBase):
     """中医疾病（§2.3）：GB/T 15657 A 码标准名。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.DISEASE_TCM
+    LABEL: ClassVar[EntityType] = EntityType.DISEASE_TCM  # 节点 Label：中医疾病
 
     name: str = Field(min_length=1, description="GB/T 15657 标准名（UNIQUE）")
     code: str | None = Field(default=None, description="GB/T 15657 A 码")
@@ -124,7 +140,7 @@ class DiseaseTCM(EntityBase):
 class Pattern(EntityBase):
     """证候（§2.4）：疾病某阶段病理概括，辨证论治的"证"（GB/T 15657 B 码）。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.PATTERN
+    LABEL: ClassVar[EntityType] = EntityType.PATTERN  # 节点 Label：证候
 
     name: str = Field(min_length=1, description="GB/T 15657 B 码标准名（UNIQUE）")
     code: str | None = Field(default=None, description="GB/T 15657 B 码")
@@ -137,7 +153,7 @@ class Pattern(EntityBase):
 class SymptomTCM(EntityBase):
     """中医症状（§2.5）：中医口径的症状/体征表述（SymMap 收录）。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.SYMPTOM_TCM
+    LABEL: ClassVar[EntityType] = EntityType.SYMPTOM_TCM  # 节点 Label：中医症状
 
     name: str = Field(min_length=1, description="规范名（UNIQUE）")
     aliases: list[str] = Field(default_factory=list, description="别名")
@@ -147,36 +163,39 @@ class SymptomTCM(EntityBase):
 class DiseaseWM(EntityBase):
     """西医疾病（§2.6）：ICD-11 第 1-24 章。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.DISEASE_WM
+    LABEL: ClassVar[EntityType] = EntityType.DISEASE_WM  # 节点 Label：西医疾病
 
     name: str = Field(min_length=1, description="规范名（UNIQUE）")
     icd11_code: str = Field(min_length=1, description="ICD-11 码（必填）")
     en_name: str | None = Field(default=None, description="英文名")
 
 
+# 西医症状实体：现代医学症状；核心字段含 name/en_name（§2.7）
 class SymptomWM(EntityBase):
     """西医症状（§2.7）：现代医学症状（SymMap 收录）。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.SYMPTOM_WM
+    LABEL: ClassVar[EntityType] = EntityType.SYMPTOM_WM  # 节点 Label：西医症状
 
     name: str = Field(min_length=1, description="规范名（UNIQUE）")
     en_name: str | None = Field(default=None, description="英文名")
 
 
+# 治法实体：治疗法则 GB/T 15657 C 码；核心字段含 name/code/level（§2.8）
 class TreatmentMethod(EntityBase):
     """治法（§2.8）：治疗法则（GB/T 15657 C 码）。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.TREATMENT_METHOD
+    LABEL: ClassVar[EntityType] = EntityType.TREATMENT_METHOD  # 节点 Label：治法
 
     name: str = Field(min_length=1, description="治法名（UNIQUE）")
     code: str | None = Field(default=None, description="GB/T 15657 C 码")
     level: Literal["大法", "具体治法"] | None = Field(default=None, description="层级")
 
 
+# 功效实体：中药/方剂的功效术语，归一到《中医药学名词》标准词表；核心字段含 name/category（§2.9）
 class Effect(EntityBase):
     """功效（§2.9）：中药/方剂的功效术语（归一到《中医药学名词》标准词表）。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.EFFECT
+    LABEL: ClassVar[EntityType] = EntityType.EFFECT  # 节点 Label：功效
 
     name: str = Field(min_length=1, description="功效术语（UNIQUE）")
     category: str | None = Field(
@@ -184,52 +203,56 @@ class Effect(EntityBase):
     )
 
 
+# 化学成分实体：二阶段加载，schema 预留；核心字段含 name/pubchem_cid/molecular_formula/mw（§2.10）
 class Component(EntityBase):
     """化学成分（§2.10）：二阶段加载，schema 预留。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.COMPONENT
+    LABEL: ClassVar[EntityType] = EntityType.COMPONENT  # 节点 Label：化学成分
 
     name: str = Field(min_length=1, description="成分名（UNIQUE）")
     pubchem_cid: int | None = Field(default=None, description="PubChem CID")
     molecular_formula: str | None = Field(default=None, description="分子式")
-    mw: float | None = Field(default=None, gt=0, description="分子量")
+    mw: float | None = Field(default=None, gt=0, description="分子量")  # gt=0：分子量为正
 
 
+# 出处实体：知识来源（典籍/标准/药典/数据库/人工整理）；
+# 字段含 name/type/citation/license（§2.11）
 class Source(EntityBase):
     """出处（§2.11）：知识来源（典籍/标准/药典/数据库/人工整理）。"""
 
-    LABEL: ClassVar[EntityType] = EntityType.SOURCE
+    LABEL: ClassVar[EntityType] = EntityType.SOURCE  # 节点 Label：出处
 
     name: str = Field(min_length=1, description="来源名（UNIQUE）")
-    type: SourceType = Field(description="来源类型")
+    type: SourceType = Field(description="来源类型")  # 无默认值：必填枚举
     citation: str | None = Field(default=None, description="引用义务文本")
     license: str | None = Field(default=None, description="数据协议")
 
 
+# 分类实体：树形分类导航节点，仅导航不承载业务知识；核心字段含 name/tree_path/level（§2.12）
 class Category(EntityBase):
     """分类（§2.12）：树形分类导航节点（GB/T 15657 层级、功效大类等）。
 
     类目词不承载业务知识，仅导航；Category 之间不连业务关系（§3.2）。
     """
 
-    LABEL: ClassVar[EntityType] = EntityType.CATEGORY
+    LABEL: ClassVar[EntityType] = EntityType.CATEGORY  # 节点 Label：分类
 
     name: str = Field(min_length=1, description="分类名（UNIQUE）")
     tree_path: str = Field(min_length=1, description="树路径，如 B02.07.03")
-    level: int | None = Field(default=None, ge=1, description="层级深度")
+    level: int | None = Field(default=None, ge=1, description="层级深度")  # ge=1：根层为 1 起
 
 
-ENTITY_MODELS: dict[EntityType, type[EntityBase]] = {
-    EntityType.HERB: Herb,
-    EntityType.FORMULA: Formula,
-    EntityType.DISEASE_TCM: DiseaseTCM,
-    EntityType.PATTERN: Pattern,
-    EntityType.SYMPTOM_TCM: SymptomTCM,
-    EntityType.DISEASE_WM: DiseaseWM,
-    EntityType.SYMPTOM_WM: SymptomWM,
-    EntityType.TREATMENT_METHOD: TreatmentMethod,
-    EntityType.EFFECT: Effect,
-    EntityType.COMPONENT: Component,
-    EntityType.SOURCE: Source,
-    EntityType.CATEGORY: Category,
+ENTITY_MODELS: dict[EntityType, type[EntityBase]] = {  # 实体类型 → 模型类注册表
+    EntityType.HERB: Herb,  # 中药（饮片级）
+    EntityType.FORMULA: Formula,  # 方剂
+    EntityType.DISEASE_TCM: DiseaseTCM,  # 中医疾病
+    EntityType.PATTERN: Pattern,  # 证候
+    EntityType.SYMPTOM_TCM: SymptomTCM,  # 中医症状
+    EntityType.DISEASE_WM: DiseaseWM,  # 西医疾病
+    EntityType.SYMPTOM_WM: SymptomWM,  # 西医症状
+    EntityType.TREATMENT_METHOD: TreatmentMethod,  # 治法
+    EntityType.EFFECT: Effect,  # 功效
+    EntityType.COMPONENT: Component,  # 化学成分
+    EntityType.SOURCE: Source,  # 出处
+    EntityType.CATEGORY: Category,  # 分类
 }

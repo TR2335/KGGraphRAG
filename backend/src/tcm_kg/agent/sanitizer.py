@@ -1,3 +1,17 @@
+# ===================================================================
+# 文件：sanitizer.py
+# 用途：安全输出消毒器（L3 防线第一点），实现剂量隐藏矩阵和标准警示文案
+# 所属层级：agent 层（L3 安全防线 · 工具层消毒出口，图谱→用户的第一道出口）
+# 核心功能：
+#   1. 按 ontology §7.4 剂量信息呈现矩阵判定是否触发掩码（requires_mask）
+#   2. 方剂 safety_level=caution → usage/组成剂量掩码 + 警示（sanitize_formula）
+#   3. 药材毒性∈{有毒,大毒}/is_excluded_in_formula → dose_range 掩码 + 警示（sanitize_herb）
+#   4. text2cypher 原始行输出的兜底消毒（sanitize_cypher_rows，E1.7 旁路防护）
+# 如何使用：
+#   药材/方剂查询结果经过本模块消毒后才返回给用户；
+#   API 层（F3）会再做第二道掩码，形成双点消毒。
+# ===================================================================
+
 """E1.7 安全输出消毒器（ADR-013 L3）：剂量隐藏 + 强制警示（ontology §7.4）。
 
 矩阵（§7.4 剂量信息呈现规则，用户决策）：
@@ -19,14 +33,17 @@ from typing import Any
 
 from tcm_kg.ontology import Toxicity
 
+# 标准就医警示文案模板：命中毒性时填充 kind（药材/方剂）与 toxic_list（命中毒药材列表）
 WARNING_TEMPLATE = (
     "⚠ 该{kind}含毒性成分（{toxic_list}）。出于安全考虑，此处不提供剂量与用法信息。"
     "请前往正规医疗机构，由执业中医师辨证后开具处方使用。"
 )
 
+# 剂量信息掩码占位串：替换原剂量字段值，提示须由执业中医师开具
 MASK = "【剂量信息已隐藏：含毒性成分，须由执业中医师开具】"
 
 
+# 判定实体是否触发剂量掩码（§7.4 矩阵）：方剂看 safety_level，药材看毒性/方剂排除标记
 def requires_mask(
     label: str, record: dict[str, Any], toxicity_lookup: dict[str, str] | None = None
 ) -> bool:
@@ -46,6 +63,7 @@ def requires_mask(
     return False
 
 
+# 药材记录消毒：命中矩阵则掩码 dose_range 并注入标准警示文案
 def sanitize_herb(record: dict[str, Any]) -> dict[str, Any]:
     """药材记录消毒：命中矩阵 → 剂量掩码 + 警示。"""
     result = dict(record)
@@ -90,6 +108,7 @@ def sanitize_formula(
     return result
 
 
+# E1.7 旁路防护：对 text2cypher 原始行输出做保守兜底消毒（行含毒性标记则掩码剂量类字段）
 def sanitize_cypher_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """E1.7 旁路防护：text2cypher 原始行输出的兜底消毒。
 
