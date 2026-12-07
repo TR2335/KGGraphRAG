@@ -13,14 +13,24 @@ from pathlib import Path  # 标准库：tmp_path 夹具类型 + 真实数据目�
 import pandas as pd  # 第三方：写 Excel/CSV fixture
 import pytest  # 测试框架
 
-from tcm_kg.ontology import ENTITY_MODELS, RELATION_MODELS, Flavor, Nature, Toxicity  # 本体注册表与枚举
+from tcm_kg.ontology import (  # 本体注册表与枚举
+    ENTITY_MODELS,
+    RELATION_MODELS,
+    Flavor,
+    Nature,
+    Toxicity,
+)
 from tcm_kg.pipeline.parse import run_parser  # 解析入口（统一调度 + 统计）
 from tcm_kg.pipeline.parsers.batman import BatmanParser  # BATMAN 解析器
 from tcm_kg.pipeline.parsers.curated import CuratedParser  # 人工清单解析器
 from tcm_kg.pipeline.parsers.gbt import Gbt15657Parser  # GB/T 国标解析器
 from tcm_kg.pipeline.parsers.nmm import NmmParser  # 药典目录解析器
 from tcm_kg.pipeline.parsers.openkg import OpenKGParser  # OpenKG 解析器
-from tcm_kg.pipeline.parsers.symmap import SymMapParser, parse_meridians, parse_properties  # SymMap 解析器 + 工具函数
+from tcm_kg.pipeline.parsers.symmap import (  # SymMap 解析器 + 工具函数
+    SymMapParser,
+    parse_meridians,
+    parse_properties,
+)
 
 # ---------- 性味/归经解析 ----------
 
@@ -212,7 +222,9 @@ def test_openkg_parser(tmp_path: Path) -> None:
     assert stats.entities == {"Source": 1, "Formula": 1}  # 方剂去重
     assert stats.relations == {"COMPOSED_OF": 2}  # 两味药各一条组成边
     lines = (tmp_path / "parsed" / "src-openkg.jsonl").read_text(encoding="utf-8").splitlines()
-    edges = [json.loads(line) for line in lines if json.loads(line)["kind"] == "relation"]  # 只取关系
+    edges = [
+        json.loads(line) for line in lines if json.loads(line)["kind"] == "relation"
+    ]  # 只取关系
     no_dose = next(e for e in edges if e["record"]["end"]["name"] == "蜂蜜")  # 找蜂蜜的边
     assert no_dose["record"]["dose"] is None  # 缺剂量容忍（None 而非报错）
     assert no_dose["record"]["role"] == "使"  # 角色正确
@@ -269,9 +281,11 @@ def _write_batman_fixtures(raw_dir: Path) -> None:
     # 草药表：三行——黄芪（可映射中文）、九里香（可映射）、TANG MU XUN（无中文 → 隔离）
     herbs = (
         "UID\tpref_name\tdescription\tsynonyms\tingredients\tformulas\n"  # TSV 表头
-        "herbs:HUANG QI\tHUANG QI\t\t['HUANG QI', '黄芪', 'Astragalus*']\t[]\t[]\n"  # synonyms 含中文"黄芪"
+        # synonyms 含中文"黄芪"（可映射）
+        "herbs:HUANG QI\tHUANG QI\t\t['HUANG QI', '黄芪', 'Astragalus*']\t[]\t[]\n"
         "herbs:JIU LI XIANG\tJIU LI XIANG\t\t['JIU LI XIANG', '九里香']\t[]\t[]\n"  # 含"九里香"
-        "herbs:TANG MU XUN\tTANG MU XUN\t\t['TANG MU XUN', 'Thomson cowparsnip*']\t[]\t[]\n"  # 只有英文 → 无法映射
+        # 只有英文 → 无法映射
+        "herbs:TANG MU XUN\tTANG MU XUN\t\t['TANG MU XUN', 'Thomson cowparsnip*']\t[]\t[]\n"
     )
     (out / "batman_herbs.csv").write_text(herbs, encoding="utf-8")  # 写草药表（实为 TSV）
     # 方剂表：三行——阿艾丸（3 味药，1 味隔离）、阿艾丸（重复行）、ZHI BAI（无中文名方剂）
@@ -280,7 +294,8 @@ def _write_batman_fixtures(raw_dir: Path) -> None:
         "formulas:A AI WAN\tA AI WAN\t\t['阿艾丸']\t[]"  # 行1：阿艾丸 3 味
         "\t['HUANG QI', 'JIU LI XIANG', 'TANG MU XUN']\n"
         "formulas:A AI WAN\tA AI WAN\t\t['阿艾丸']\t[]\t['HUANG QI']\n"  # 行2：同 UID 重复行
-        "formulas:ZHI BAI\tZHI BAI\t\t['ZHI BAI']\t[]\t['HUANG QI']\n"  # 行3：无中文方剂（拼音回退）
+        # 行3：无中文方剂（拼音回退）
+        "formulas:ZHI BAI\tZHI BAI\t\t['ZHI BAI']\t[]\t['HUANG QI']\n"
     )
     (out / "batman_formulas.csv").write_text(formulas, encoding="utf-8")  # 写方剂表
 
@@ -358,12 +373,18 @@ def test_gbt_parser_real_pdf(tmp_path: Path) -> None:
     stats = run_parser(Gbt15657Parser, raw_source, tmp_path)  # 解析真实 PDF
     # 官方计数口径（前言）：1369 病（含 113 类目词）/ 2060 证候（含 406 类目词）
     # → 类目词建 Category、其余建实体，两者之和与官方总数对账
-    assert stats.entities["DiseaseTCM"] + _category_count(lines_of(tmp_path), "A") == 1369  # A 码对账
+    assert (
+        stats.entities["DiseaseTCM"] + _category_count(lines_of(tmp_path), "A") == 1369
+    )  # A 码对账
     assert stats.entities["Pattern"] + _category_count(lines_of(tmp_path), "B") == 2060  # B 码对账
-    assert stats.entities["TreatmentMethod"] + _category_count(lines_of(tmp_path), "C") == 1168  # C 码对账
+    assert (
+        stats.entities["TreatmentMethod"] + _category_count(lines_of(tmp_path), "C") == 1168
+    )  # C 码对账
     assert stats.entities["Category"] > 400  # 类目词数百个（B 码 406+）
     # A/B 实体挂 BELONGS_TO（治法 C 码不在定义域）
-    assert stats.relations["BELONGS_TO"] == stats.entities["DiseaseTCM"] + stats.entities["Pattern"]  # 每实体一条
+    assert (
+        stats.relations["BELONGS_TO"] == stats.entities["DiseaseTCM"] + stats.entities["Pattern"]
+    )  # 每实体一条
     assert stats.quarantined == 0  # 官方 PDF 解析零坏行
 
     # 抽样验证树路径与边语义
@@ -378,7 +399,9 @@ def test_gbt_parser_real_pdf(tmp_path: Path) -> None:
     ganmao = next(e for e in belongs if e["record"]["start"]["name"] == "感冒")  # 感冒的归类边
     assert ganmao["record"]["end"]["name"] == "外感时令类病"  # 挂到正确类目
     assert ganmao["record"]["start"]["label"] == "DiseaseTCM"  # 起点类型正确
-    patterns = {e["record"]["name"]: e["record"] for e in envelopes if e.get("label") == "Pattern"}  # 证候索引
+    patterns = {
+        e["record"]["name"]: e["record"] for e in envelopes if e.get("label") == "Pattern"
+    }  # 证候索引
     assert patterns["气滞痰凝证"]["code"] == "B03.01.01.02.02.04"  # 抽查深层 B 码
     methods = {  # 治法索引
         e["record"]["name"]: e["record"] for e in envelopes if e.get("label") == "TreatmentMethod"

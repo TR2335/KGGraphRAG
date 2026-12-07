@@ -13,8 +13,11 @@ from pathlib import Path  # 标准库：tmp_path 夹具
 import httpx  # 第三方：MockTransport 替换真实网络
 
 from tcm_kg.pipeline.download import (  # 被测对象：下载器组件
-    FileSpec, Manifest, SourceSpec,  # 数据结构
-    _sync_legacy_dir, download_all,  # 流程函数
+    FileSpec,  # 数据结构
+    Manifest,
+    SourceSpec,
+    _sync_legacy_dir,  # 流程函数
+    download_all,
 )
 
 
@@ -102,7 +105,9 @@ def test_legacy_copy(tmp_path: Path) -> None:
     manifest = Manifest(raw)  # manifest
     copied = _sync_legacy_dir(src, raw, manifest, force=False)  # 执行复制
     assert copied == 2  # 复制 2 个文件
-    assert (raw / "legacy" / "zhongyao" / "三七.txt").read_text(encoding="utf-8") == "三七内容"  # 中文目录名转拼音
+    assert (raw / "legacy" / "zhongyao" / "三七.txt").read_text(
+        encoding="utf-8"
+    ) == "三七内容"  # 中文目录名转拼音
     assert (raw / "legacy" / "fangji" / "四物汤.txt").exists()  # 方剂也复制
     # 原文件保留（旧项目只读）
     assert (src / "中药" / "三七.txt").exists()  # 不删源

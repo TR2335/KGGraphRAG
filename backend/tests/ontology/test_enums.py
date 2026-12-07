@@ -9,8 +9,21 @@
 from enum import StrEnum  # 字符串枚举基类（Python 3.11+，成员值即字符串）
 
 from tcm_kg.ontology import (  # 被测对象：全部 15 个枚举
-    ContraType, DosageForm, DoseUnit, Flavor, FormulaRole, FormulaType, Meridian, Nature,
-    PatternCategory, PregnancyLevel, ProvenanceMethod, SafetyLevel, SourceType, SynonymType, Toxicity,
+    ContraType,
+    DosageForm,
+    DoseUnit,
+    Flavor,
+    FormulaRole,
+    FormulaType,
+    Meridian,
+    Nature,
+    PatternCategory,
+    PregnancyLevel,
+    ProvenanceMethod,
+    SafetyLevel,
+    SourceType,
+    SynonymType,
+    Toxicity,
 )
 
 
@@ -88,14 +101,14 @@ def test_pattern_category() -> None:
     _assert_members(
         PatternCategory,
         [
-            "八纲证",        # 阴阳表里寒热虚实
-            "病因证",        # 六淫七情等
-            "气血津液证",    # 气虚血瘀痰饮等
-            "脏腑证",        # 心脾两虚等
-            "经络证",        # 经络病变
-            "六经证",        # 太阳阳明少阳太阴少阴厥阴
-            "三焦证",        # 上中下三焦
-            "卫气营血证",    # 温病辨证
+            "八纲证",  # 阴阳表里寒热虚实
+            "病因证",  # 六淫七情等
+            "气血津液证",  # 气虚血瘀痰饮等
+            "脏腑证",  # 心脾两虚等
+            "经络证",  # 经络病变
+            "六经证",  # 太阳阳明少阳太阴少阴厥阴
+            "三焦证",  # 上中下三焦
+            "卫气营血证",  # 温病辨证
         ],
     )
 

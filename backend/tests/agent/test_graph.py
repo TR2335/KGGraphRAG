@@ -76,7 +76,9 @@ async def test_tool_loop_calls_tool_then_answers(repo: FakeRepo) -> None:
     )
     llm = FakeChatLLM(  # 脚本化 LLM 的两步决策
         [
-            json.dumps({"tool": "get_herb", "args": {"name": "附子"}}),  # 第一步：要求调 get_herb 工具
+            json.dumps(
+                {"tool": "get_herb", "args": {"name": "附子"}}
+            ),  # 第一步：要求调 get_herb 工具
             json.dumps(  # 第二步：拿到工具结果后作答（把警示文案一并写入答案）
                 {
                     "answer": "附子可回阳救逆。警示："
@@ -115,7 +117,9 @@ async def test_tool_loop_unknown_tool_error_feedback(repo: FakeRepo) -> None:
     llm = FakeChatLLM(
         [
             json.dumps({"tool": "不存在的工具", "args": {}}),  # 第一步：幻觉工具调用
-            json.dumps({"answer": "抱歉，我直接回答：该问题需查询图谱。"}),  # 第二步：收到错误反馈后改口作答
+            json.dumps(
+                {"answer": "抱歉，我直接回答：该问题需查询图谱。"}
+            ),  # 第二步：收到错误反馈后改口作答
         ]
     )
     agent = ToolLoopAgent(llm, AgentTools(repo))  # 组装被测 Agent
@@ -130,7 +134,9 @@ async def test_tool_loop_max_steps(repo: FakeRepo) -> None:
     场景：LLM 陷入"永远调工具、永不作答"的死循环——
     max_steps 上限保证循环必然终止并给出明确提示。
     """
-    llm = FakeChatLLM([json.dumps({"tool": "search_entities", "args": {"name": "x"}})] * 20)  # 20 次全是工具调用
+    llm = FakeChatLLM(
+        [json.dumps({"tool": "search_entities", "args": {"name": "x"}})] * 20
+    )  # 20 次全是工具调用
     agent = ToolLoopAgent(llm, AgentTools(repo), max_steps=3)  # 上限设为 3 步
     answer = await agent.answer("循环测试")  # 触发问答
     assert "最大工具调用步数" in answer  # 到达上限后的终止提示文案
@@ -187,8 +193,20 @@ async def test_rule_agent_formula_detail(repo: FakeRepo) -> None:
                 "usage": "水煎服",
                 "safety_level": "caution",
                 "components": [
-                    {"herb": "附子", "dose": 9.0, "unit": "g", "role": "君", "toxicity": "有毒"},  # 毒药组成
-                    {"herb": "干姜", "dose": 6.0, "unit": "g", "role": "臣", "toxicity": None},  # 无毒组成
+                    {
+                        "herb": "附子",
+                        "dose": 9.0,
+                        "unit": "g",
+                        "role": "君",
+                        "toxicity": "有毒",
+                    },  # 毒药组成
+                    {
+                        "herb": "干姜",
+                        "dose": 6.0,
+                        "unit": "g",
+                        "role": "臣",
+                        "toxicity": None,
+                    },  # 无毒组成
                 ],
                 "patterns": ["少阴病证"],
                 "diseases": [],
@@ -225,7 +243,68 @@ async def test_rule_agent_contraindication(repo: FakeRepo) -> None:
     repo.enqueue([])  # 第二次查询（反向查）：空
     repo.enqueue([])  # 第三次查询（补充信息）：空
     agent = RuleBasedAgent(AgentTools(repo))  # 规则 Agent
-    answer = await agent.answer("「甘草」和「甘遂」能一起用吗（配伍禁忌）")  # 含"配伍禁忌"关键词 + 两个引号药材名
+    answer = await agent.answer(
+        "「甘草」和「甘遂」能一起用吗（配伍禁忌）"
+    )  # 含"配伍禁忌"关键词 + 两个引号药材名
     assert "十八反" in answer  # 禁忌类型呈现
     assert "甘草 与 甘遂" in answer  # 药对呈现
     assert "执业中医师" in answer  # 禁忌场景强制就医引导
+
+
+@pytest.mark.asyncio
+async def test_rule_agent_bare_herb_detail(repo: FakeRepo) -> None:
+    """规则路由：问题本身就是实体名（无引号）→ 包含性名表命中 → 详情模板。"""
+    repo.enqueue([{"name": "黄芪", "label": "Herb"}])  # 第一次查询：名表（问题包含"黄芪"）
+    repo.enqueue(  # 第二次查询：药材详情
+        [
+            {
+                "name": "黄芪",
+                "toxicity": "无毒",
+                "nature": "微温",
+                "flavors": ["甘"],
+                "effects": ["补气固表"],
+            }
+        ]
+    )
+    agent = RuleBasedAgent(AgentTools(repo))  # 规则 Agent
+    answer = await agent.answer("黄芪")  # 裸实体名问题
+    assert "【黄芪】" in answer  # 详情模板标题
+    assert "补气固表" in answer  # 功效内容
+
+
+@pytest.mark.asyncio
+async def test_rule_agent_bare_contraindication(repo: FakeRepo) -> None:
+    """规则路由：禁忌关键词 + 裸药材名（无引号）→ 名表包含性补足 → 禁忌模板。"""
+    repo.enqueue(
+        [  # 第一次查询：名表（问题同时包含甘草/甘遂）
+            {"name": "甘草", "label": "Herb"},
+            {"name": "甘遂", "label": "Herb"},
+        ]
+    )
+    repo.enqueue(  # 禁忌查询①：十八反药对存在
+        [
+            {
+                "a": "甘草",
+                "b": "甘遂",
+                "contra_type": "十八反",
+                "verse": "藻戟遂芫俱战草",
+            }
+        ]
+    )
+    repo.enqueue([])  # 禁忌查询②（反向）
+    repo.enqueue([])  # 禁忌查询③（补充）
+    agent = RuleBasedAgent(AgentTools(repo))  # 规则 Agent
+    answer = await agent.answer("甘草和甘遂能一起用吗")  # 无引号，靠"一起用"关键词 + 名表包含
+    assert "十八反" in answer  # 禁忌类型呈现
+    assert "甘草 与 甘遂" in answer  # 药对呈现（按问题中出现位置排序）
+
+
+@pytest.mark.asyncio
+async def test_rule_agent_keyword_fallback(repo: FakeRepo) -> None:
+    """规则路由：无引号、名表未命中 → 滑窗候选词检索兜底（贪婪整串截断的回归）。"""
+    repo.enqueue([])  # 第一次查询：名表为空（问题不含完整实体名）
+    repo.enqueue([{"label": "SymptomTCM", "name": "咳嗽"}])  # 第二次查询：滑窗词命中检索结果
+    agent = RuleBasedAgent(AgentTools(repo))  # 规则 Agent
+    answer = await agent.answer("有没有缓解咳嗽的办法")  # 旧实现取6字整串必然是查不到的长尾词
+    assert "检索结果" in answer  # 兜底检索模板
+    assert "咳嗽" in answer  # 命中实体出现在列表中

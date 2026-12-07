@@ -12,9 +12,16 @@ from pathlib import Path  # 标准库：tmp_path 夹具
 import numpy as np  # 第三方：向量运算
 
 from tcm_kg.pipeline.align import (  # 被测对象：对齐全链路组件
-    CandidatePair, PoolEntry, Verdict,  # 数据结构
-    align_label_pool, build_pool, candidate_pairs, evaluate_recall, recall_topk,  # 流程函数
-    rule_judge, write_outputs,  # 精判与落盘
+    CandidatePair,  # 数据结构
+    PoolEntry,
+    Verdict,
+    align_label_pool,  # 流程函数
+    build_pool,
+    candidate_pairs,
+    evaluate_recall,
+    recall_topk,
+    rule_judge,  # 精判与落盘
+    write_outputs,
 )
 
 
@@ -137,9 +144,13 @@ def test_rule_judge_same_variants() -> None:
     # 长名近似包含（3 字以上，差 1 字）
     pair = CandidatePair(a=_entry("四逆汤", "s1"), b=_entry("四逆汤 ", "s2"), sim=0.99)  # 尾随空格
     assert rule_judge(pair).verdict == Verdict.SAME.value  # 判 same
-    pair = CandidatePair(a=_entry("参苓白术散", "s1"), b=_entry("苓白术散参", "s2"), sim=0.8)  # 乱序
+    pair = CandidatePair(
+        a=_entry("参苓白术散", "s1"), b=_entry("苓白术散参", "s2"), sim=0.8
+    )  # 乱序
     # 编辑距离 0.8（5 字 1 差）→ 收紧后不再自动合并，进 review
-    pair = CandidatePair(a=_entry("参苓白术散", "s1"), b=_entry("参苓白术汤", "s2"), sim=0.8)  # 1 字之差
+    pair = CandidatePair(
+        a=_entry("参苓白术散", "s1"), b=_entry("参苓白术汤", "s2"), sim=0.8
+    )  # 1 字之差
     decision = rule_judge(pair)
     assert decision.verdict == Verdict.RELATED.value  # 只判 related（人工复核）
 
@@ -239,7 +250,9 @@ def test_align_label_pool_end_to_end() -> None:
 
 def test_write_outputs(tmp_path: Path) -> None:
     """C7.2/C8.1：三个输出文件落盘。"""
-    pair = CandidatePair(a=_entry("黄芪", "src-symmap"), b=_entry("黄芪", "src-nmm"), sim=1.0)  # 满分对
+    pair = CandidatePair(
+        a=_entry("黄芪", "src-symmap"), b=_entry("黄芪", "src-nmm"), sim=1.0
+    )  # 满分对
     decision = rule_judge(pair)  # 精判
     assert decision.verdict == "same"  # 应判 same
     write_outputs(tmp_path, [decision], [], [decision])  # 落盘三文件

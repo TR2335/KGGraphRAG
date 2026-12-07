@@ -44,23 +44,21 @@ from tcm_kg.ontology.provenance import Provenance  # 溯源四元组模型（§5
 class EntityType(StrEnum):
     """实体 Label 总表（12 类，§2）。"""
 
-    HERB = "Herb" # 中药（饮片级，§2.1） # § 是设计文档中的章节编号 引用对应的 2.1章节
+    HERB = "Herb"  # 中药（饮片级，§2.1） # § 是设计文档中的章节编号 引用对应的 2.1章节
     FORMULA = "Formula"  # 方剂（§2.2）
     DISEASE_TCM = "DiseaseTCM"  # 疾病（TCM 级别，§2.3）
     PATTERN = "Pattern"  # 证候（§4：8 类，排除韩医四象）
-    SYMPTOM_TCM = "SymptomTCM" # 症状（TCM 级别，§2.4） TCM中医
-    DISEASE_WM = "DiseaseWM" # 疾病（WM 级别，§2.5） WM西医
-    SYMPTOM_WM = "SymptomWM" # 症状（WM 级别，§2.6）
-    TREATMENT_METHOD = "TreatmentMethod" # 治疗方法（§2.7）
-    EFFECT = "Effect" # 作用（§2.8）
-    COMPONENT = "Component" # 组成（§2.9）
-    SOURCE = "Source" # 知识来源（§2.11）
-    CATEGORY = "Category" # 证候分类（§4：8 类，排除韩医四象）
+    SYMPTOM_TCM = "SymptomTCM"  # 症状（TCM 级别，§2.4） TCM中医
+    DISEASE_WM = "DiseaseWM"  # 疾病（WM 级别，§2.5） WM西医
+    SYMPTOM_WM = "SymptomWM"  # 症状（WM 级别，§2.6）
+    TREATMENT_METHOD = "TreatmentMethod"  # 治疗方法（§2.7）
+    EFFECT = "Effect"  # 作用（§2.8）
+    COMPONENT = "Component"  # 组成（§2.9）
+    SOURCE = "Source"  # 知识来源（§2.11）
+    CATEGORY = "Category"  # 证候分类（§4：8 类，排除韩医四象）
 
 
 class EntityBase(BaseModel):
-
-
     model_config = ConfigDict(extra="forbid")
 
     LABEL: ClassVar[EntityType]
@@ -69,8 +67,6 @@ class EntityBase(BaseModel):
 
 
 class Herb(EntityBase):
-
-
     LABEL: ClassVar[EntityType] = EntityType.HERB
 
     name: str = Field(min_length=1, description="规范名（UNIQUE）")

@@ -97,11 +97,14 @@ class PipelineSettings(BaseModel):
     """离线数据管线（Phase C）。"""
 
     model_config = ConfigDict(extra="ignore")  # 忽略未声明的多余字段
-    # 同时开几个 LLM 线程干活。比如有 100 篇医案需要提取实体，这个值设 5 就是最多同时发 5 个请求给 LLM，处理完一个再发下一个
+    # 同时开几个 LLM 线程干活。比如有 100 篇医案需要提取实体，这个值设 5
+    # 就是最多同时发 5 个请求给 LLM，处理完一个再发下一个
     llm_concurrency: int = Field(default=5, ge=1, description="C4 并发调度上限")
-    # 合并重复实体时，最多召回几个候选。比如"张仲景"和"张机"可能是同一个人，系统用向量相似度召回 Top-10 候选，再从这 10 个里判断要不要合并
+    # 合并重复实体时，最多召回几个候选。比如"张仲景"和"张机"可能是同一个人，
+    # 系统用向量相似度召回 Top-10 候选，再从这 10 个里判断要不要合并
     align_topk: int = Field(default=10, ge=1, description="对齐召回候选数")
-    # 每批往 Neo4j 写入多少条数据。如果一次写 10 万条，内存会爆、事务会超时，所以切成每 1000 条一批，分批提交
+    # 每批往 Neo4j 写入多少条数据。如果一次写 10 万条，内存会爆、事务会超时，
+    # 所以切成每 1000 条一批，分批提交
     load_batch_size: int = Field(default=1000, ge=1, description="C9 批量入库大小")
 
 
@@ -148,7 +151,9 @@ def load_neo4j_settings() -> Neo4jSettings:
 # 加载嵌入子配置（align 流程用，绕过 LLM 必填校验）
 def load_embedding_settings() -> EmbeddingSettings:
     """加载嵌入子配置；不触发 LLM 必填校验。"""
-    return EmbeddingSettings.model_validate(_EmbeddingEnvironmentSettings().model_dump())  # 转存并校验
+    return EmbeddingSettings.model_validate(
+        _EmbeddingEnvironmentSettings().model_dump()
+    )  # 转存并校验
 
 
 # 全局配置根：聚合各分组，llm 必填、其余有本地开发默认值；从 .env 与环境变量加载
@@ -160,9 +165,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(  # 根配置的环境变量加载规则
         env_file=".env",  # 从 .env 文件读取
         env_file_encoding="utf-8",  # .env 文件编码为 UTF-8
-        env_prefix="TCM_", # 只识别 TCM_ 开头的环境变量，
-        env_nested_delimiter="__", # TCM_LLM__API_KEY → 自动映射为 Settings().llm.api_key
-        extra="ignore", # 忽略其他环境变量，只识别 TCM_ 开头的
+        env_prefix="TCM_",  # 只识别 TCM_ 开头的环境变量，
+        env_nested_delimiter="__",  # TCM_LLM__API_KEY → 自动映射为 Settings().llm.api_key
+        extra="ignore",  # 忽略其他环境变量，只识别 TCM_ 开头的
     )
 
     llm: LLMSettings = Field(  # LLM 服务配置（三项必填）
@@ -172,7 +177,9 @@ class Settings(BaseSettings):
     neo4j: Neo4jSettings = Field(default_factory=Neo4jSettings)  # Neo4j 连接配置
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)  # 嵌入模型配置
     api: ApiSettings = Field(default_factory=ApiSettings)  # FastAPI 服务配置
-    observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)  # 可观测配置
+    observability: ObservabilitySettings = Field(
+        default_factory=ObservabilitySettings
+    )  # 可观测配置
     pipeline: PipelineSettings = Field(default_factory=PipelineSettings)  # 数据管线配置
 
 

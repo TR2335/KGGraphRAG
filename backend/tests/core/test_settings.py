@@ -46,7 +46,9 @@ def test_settings_valid(monkeypatch: pytest.MonkeyPatch) -> None:
     """最基本：必填齐全时能成功构造，且值正确读入。"""
     _set_required(monkeypatch)  # 先设好必填项
     settings = _settings()  # 构造配置对象
-    assert settings.llm.api_key.get_secret_value() == "sk-test"  # SecretStr 要用 get_secret_value() 取明文
+    assert (
+        settings.llm.api_key.get_secret_value() == "sk-test"
+    )  # SecretStr 要用 get_secret_value() 取明文
     assert settings.llm.model == "test-model"  # 模型名原样读入
 
 
@@ -55,7 +57,9 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_required(monkeypatch)  # 只设必填项，其余全部依赖默认值
     settings = _settings()
     assert settings.neo4j.uri == "bolt://localhost:7687"  # Neo4j 默认本地地址
-    assert settings.neo4j.password.get_secret_value() == "tcmkg-dev-password"  # 默认开发密码（仅限本地）
+    assert (
+        settings.neo4j.password.get_secret_value() == "tcmkg-dev-password"
+    )  # 默认开发密码（仅限本地）
     assert settings.embedding.model_name == "BAAI/bge-m3"  # 默认嵌入模型：bge-m3
     assert settings.embedding.dim == 1024  # 默认向量维度 1024（与 bge-m3 输出一致）
     assert settings.pipeline.llm_concurrency == 5  # LLM 抽取默认并发 5

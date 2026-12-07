@@ -25,14 +25,16 @@ ROOT = Path(__file__).resolve().parents[2]  # backend/scripts -> tcm-kgs
 # 输出文件路径：docs/generated/ontology-schema.json（generated 目录可随时重建）
 OUT = ROOT / "docs" / "generated" / "ontology-schema.json"
 
-#todo 把项目中所有中医知识图谱的实体模型和关系模型，导出为一份json Schema文件
+# todo 把项目中所有中医知识图谱的实体模型和关系模型，导出为一份json Schema文件
 # 用来停供给llm节后话抽取时使用（"节后话"应为"结构化"笔误——即给 LLM 抽取时提供结构约束）
 
 
 def main() -> None:
     """导出全部实体/关系 JSON Schema 并写入文档目录。"""
     schemas = export_json_schemas()  # 调用本体模块：遍历全部 Pydantic 模型转成 JSON Schema 字典
-    OUT.parent.mkdir(parents=True, exist_ok=True)  # 递归建目录（parents=True 连父级一起建，已存在不报错）
+    OUT.parent.mkdir(
+        parents=True, exist_ok=True
+    )  # 递归建目录（parents=True 连父级一起建，已存在不报错）
     # 组装导出载荷：本体版本 + 模型数量 + 全部 Schema（消费方可先校验版本再解析内容）
     payload = {
         "ontology_version": ONTOLOGY_VERSION,  # 本体语义版本（如 "1.0.0"），Schema 变更即升版

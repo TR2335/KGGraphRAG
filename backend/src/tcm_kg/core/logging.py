@@ -26,6 +26,7 @@ import structlog  # 结构化日志核心库
 
 # 日志 配置 ：初始化 structlog 与标准 logging 桥接。
 
+
 # 初始化 structlog 与标准 logging 桥接：dev 选 pretty/JSON 渲染，level 控制级别
 def setup_logging(*, dev: bool = True, level: str = "INFO") -> None:
     """初始化 structlog 与标准 logging 桥接。
@@ -33,7 +34,9 @@ def setup_logging(*, dev: bool = True, level: str = "INFO") -> None:
     - dev=True：彩色 pretty 输出（本地开发）；
     - dev=False：JSON 行输出（采集与检索友好，中文不转义）。
     """
-    logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level.upper())  # 桥接标准日志
+    logging.basicConfig(
+        format="%(message)s", stream=sys.stdout, level=level.upper()
+    )  # 桥接标准日志
     level_value = getattr(logging, level.upper(), logging.INFO)  # 级别字符串转数值，缺省 INFO
     processors: list[Any] = [  # 日志处理器链（渲染前依次加工）
         structlog.contextvars.merge_contextvars,  # 合并请求级上下文（如 trace_id）

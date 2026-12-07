@@ -96,7 +96,9 @@ def test_herb_endpoint_double_mask(repo: FakeRepo) -> None:
     即使工具层消毒逻辑未来被改坏，API 出口的第二道防线也能兜住——
     这就是"双点掩码"设计的意义。
     """
-    repo.enqueue([{"name": "附子", "toxicity": "有毒", "dose_range": "3-15g", "effects": []}])  # 预设毒药记录
+    repo.enqueue(
+        [{"name": "附子", "toxicity": "有毒", "dose_range": "3-15g", "effects": []}]
+    )  # 预设毒药记录
     client = _client(repo)  # 组装客户端
     resp = client.get("/api/herb/附子")  # GET 药材详情端点
     assert resp.status_code == 200  # 正常响应
@@ -138,7 +140,9 @@ def test_formula_endpoint_mask(repo: FakeRepo) -> None:
 def test_graph_endpoint(repo: FakeRepo) -> None:
     """图谱可视化数据：节点 + 边过滤。"""
     repo.enqueue([{"label": "Herb", "name": "黄芪"}])  # 第一次查询：节点列表
-    repo.enqueue([{"source": "黄芪", "relation": "HAS_EFFECT", "target": "补气"}])  # 第二次查询：边列表
+    repo.enqueue(
+        [{"source": "黄芪", "relation": "HAS_EFFECT", "target": "补气"}]
+    )  # 第二次查询：边列表
     client = _client(repo)  # 组装客户端
     resp = client.get("/api/graph")  # GET 图谱可视化端点
     body = resp.json()  # 响应负载
@@ -151,11 +155,15 @@ def test_chat_llm_agent(repo: FakeRepo) -> None:
     """LLM Agent 注入：tool-loop 走通。"""
     import json  # 局部导入：仅本用例需要构造 JSON 决策
 
-    repo.enqueue([{"name": "黄芪", "toxicity": "无毒", "dose_range": "9-30g", "effects": ["补气"]}])  # 预设无毒药材
+    repo.enqueue(
+        [{"name": "黄芪", "toxicity": "无毒", "dose_range": "9-30g", "effects": ["补气"]}]
+    )  # 预设无毒药材
     llm = FakeChatLLM(  # 脚本两步：先调工具再作答
         [
             json.dumps({"tool": "get_herb", "args": {"name": "黄芪"}}),  # 第一步：调 get_herb
-            json.dumps({"answer": "黄芪补气，常用 9-30g。不构成医疗建议。"}),  # 第二步：作答（无毒药剂量可展示）
+            json.dumps(
+                {"answer": "黄芪补气，常用 9-30g。不构成医疗建议。"}
+            ),  # 第二步：作答（无毒药剂量可展示）
         ]
     )
     client = _client(repo, llm)  # 注入 LLM → tool-loop 模式

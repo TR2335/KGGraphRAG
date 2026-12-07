@@ -8,7 +8,11 @@
 """JSON Schema 导出与本体一致性自检（A8.4）。"""
 
 from tcm_kg.ontology import (  # 被测对象：导出函数 + 三个注册表 + 版本号
-    ACTIVE_RELATION_TYPES, ENTITY_MODELS, ONTOLOGY_VERSION, RELATION_MODELS, export_json_schemas,
+    ACTIVE_RELATION_TYPES,
+    ENTITY_MODELS,
+    ONTOLOGY_VERSION,
+    RELATION_MODELS,
+    export_json_schemas,
 )
 
 
@@ -31,20 +35,20 @@ def test_herb_schema_properties() -> None:
     schema = export_json_schemas()["Herb"]  # 取药材模型导出
     props = schema["properties"]  # 字段定义字典
     expected = {  # 核心字段期望集（其他字段允许存在，此集必须齐）
-        "name",          # 药名
-        "aliases",       # 异名
-        "pinyin",        # 拼音
-        "latin",         # 拉丁学名
-        "nature",        # 药性
-        "flavors",       # 药味
-        "meridians",     # 归经
-        "toxicity",      # 毒性
-        "dose_range",    # 剂量范围
+        "name",  # 药名
+        "aliases",  # 异名
+        "pinyin",  # 拼音
+        "latin",  # 拉丁学名
+        "nature",  # 药性
+        "flavors",  # 药味
+        "meridians",  # 归经
+        "toxicity",  # 毒性
+        "dose_range",  # 剂量范围
         "pregnancy_level",  # 妊娠分级
-        "icd11_code",    # ICD-11 编码
+        "icd11_code",  # ICD-11 编码
         "standard_ref",  # 标准参照
         "is_excluded_in_formula",  # 排除标记（安全字段）
-        "provenance",    # 溯源（必填）
+        "provenance",  # 溯源（必填）
     }
     assert expected <= set(props)  # 期望集是实际字段集的子集
     assert set(schema["required"]) == {"name", "provenance"}  # 必填恰两项
@@ -55,7 +59,14 @@ def test_enum_values_in_schema() -> None:
     schema = export_json_schemas()["Herb"]  # 药材 Schema
     # 药性枚举八个值原样导出（LLM 抽取时只能从中选）
     assert schema["$defs"]["Nature"]["enum"] == [
-        "寒", "微寒", "凉", "平", "温", "微温", "热", "大热",
+        "寒",
+        "微寒",
+        "凉",
+        "平",
+        "温",
+        "微温",
+        "热",
+        "大热",
     ]
     assert "有毒" in schema["$defs"]["Toxicity"]["enum"]  # 毒性枚举含"有毒"
     assert schema["properties"]["is_excluded_in_formula"]["default"] is False  # 排除标记默认关
@@ -71,7 +82,9 @@ def test_composed_of_schema_edge_props() -> None:
     """ComposedOf 边属性：剂量/单位/原文/角色齐全，dose 有正数约束。"""
     schema = export_json_schemas()["ComposedOf"]  # 组成边 Schema
     props = schema["properties"]  # 属性定义
-    assert {"start", "end", "provenance", "dose", "unit", "raw_dose", "role"} <= set(props)  # 属性齐全
+    assert {"start", "end", "provenance", "dose", "unit", "raw_dose", "role"} <= set(
+        props
+    )  # 属性齐全
     # dose 为 float | None：数值约束位于 anyOf 的 number 分支
     assert props["dose"]["anyOf"][0]["exclusiveMinimum"] == 0  # 必须 > 0（排他下界）
 

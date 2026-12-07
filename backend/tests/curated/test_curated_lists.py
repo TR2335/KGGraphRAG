@@ -23,16 +23,42 @@ _CURATED = Path(__file__).resolve().parents[3] / "data" / "curated"
 
 # 国务院令第 23 号《医疗用毒性药品管理办法》附录·毒性中药品种（28 种，逐字）
 _OFFICIAL_TOXIC_28 = [
-    "砒石", "砒霜", "水银", "马钱子", "川乌", "草乌", "白附子",  # 矿物类+乌头类
-    "附子", "半夏", "天南星", "巴豆", "斑蝥", "青娘虫", "红娘虫",  # 附子/天南星/虫类
-    "甘遂", "狼毒", "藤黄", "千金子", "天仙子", "闹羊花", "雪上一枝蒿",  # 逐字核对清单
-    "红升丹", "白降丹", "蟾酥", "洋金花", "红粉", "轻粉", "雄黄",  # 丹药/动物/矿物
+    "砒石",
+    "砒霜",
+    "水银",
+    "马钱子",
+    "川乌",
+    "草乌",
+    "白附子",  # 矿物类+乌头类
+    "附子",
+    "半夏",
+    "天南星",
+    "巴豆",
+    "斑蝥",
+    "青娘虫",
+    "红娘虫",  # 附子/天南星/虫类
+    "甘遂",
+    "狼毒",
+    "藤黄",
+    "千金子",
+    "天仙子",
+    "闹羊花",
+    "雪上一枝蒿",  # 逐字核对清单
+    "红升丹",
+    "白降丹",
+    "蟾酥",
+    "洋金花",
+    "红粉",
+    "轻粉",
+    "雄黄",  # 丹药/动物/矿物
 ]
 
 
 def _rows(filename: str) -> list[dict[str, str]]:
     """辅助：读取 curated 目录下指定 CSV 为字典列表。"""
-    with (_CURATED / filename).open(encoding="utf-8-sig", newline="") as f:  # utf-8-sig 兼容 BOM（Excel 导出）
+    with (_CURATED / filename).open(
+        encoding="utf-8-sig", newline=""
+    ) as f:  # utf-8-sig 兼容 BOM（Excel 导出）
         return list(csv.DictReader(f))  # 每行转字典（表头为键）
 
 
@@ -61,14 +87,18 @@ def test_shijiu_wei_nine_pairs() -> None:
     """十九畏：恰好 9 对，无重复。"""
     rows = _rows("shijiu_wei.csv")  # 十九畏清单
     assert len(rows) == 9  # 官方口径：9 对（十九畏是 19 味药组成 9 对）
-    pairs = {frozenset((r["herb_a"], r["herb_b"])) for r in rows}  # 无序对集合（frozenset 防 A-B/B-A 重复计）
+    pairs = {
+        frozenset((r["herb_a"], r["herb_b"])) for r in rows
+    }  # 无序对集合（frozenset 防 A-B/B-A 重复计）
     assert len(pairs) == 9  # 9 对互不重复
 
 
 def test_pregnancy_contra_levels() -> None:
     """妊娠禁忌：级别取值与本体 PregnancyLevel 零偏差，无重名。"""
     rows = _rows("pregnancy_contra.csv")  # 妊娠禁忌清单
-    valid_levels = {level.value for level in PregnancyLevel} - {"无标记"}  # 合法级别（排除"无标记"——入选即有标记）
+    valid_levels = {level.value for level in PregnancyLevel} - {
+        "无标记"
+    }  # 合法级别（排除"无标记"——入选即有标记）
     names = [r["name"] for r in rows]  # 全部药名
     assert len(names) == len(set(names))  # 无重名
     for r in rows:  # 每行级别必须在枚举内

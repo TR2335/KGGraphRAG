@@ -22,7 +22,11 @@ def _entity(label: str, name: str, extra: dict[str, Any] | None = None) -> dict[
         "label": label,  # 实体类型
         "record": {  # 实体记录
             "name": name,  # 名称
-            "provenance": {"source_id": "src-test", "confidence": 0.95, "method": "db_import"},  # 统一溯源
+            "provenance": {
+                "source_id": "src-test",
+                "confidence": 0.95,
+                "method": "db_import",
+            },  # 统一溯源
             **(extra or {}),  # 附加属性（如毒性）
         },
     }
@@ -36,7 +40,11 @@ def _edge(rel_type: str, start: tuple[str, str], end: tuple[str, str]) -> dict[s
         "record": {  # 边记录
             "start": {"label": start[0], "name": start[1]},  # 起点引用
             "end": {"label": end[0], "name": end[1]},  # 终点引用
-            "provenance": {"source_id": "src-test", "confidence": 0.95, "method": "db_import"},  # 溯源
+            "provenance": {
+                "source_id": "src-test",
+                "confidence": 0.95,
+                "method": "db_import",
+            },  # 溯源
         },
     }
 

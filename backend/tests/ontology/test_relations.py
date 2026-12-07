@@ -12,14 +12,38 @@ import pytest  # 测试框架
 from pydantic import ValidationError  # 校验失败异常
 
 from tcm_kg.ontology import (  # 被测对象：全部关系模型与注册表
-    ACTIVE_RELATION_TYPES, DEPRECATED_RELATION_TYPES, RELATION_MODELS,  # 注册表与弃用清单
-    AliasedIn, AllaysSymptom, BelongsTo, ComposedOf, ContainedIn, ContraindicatedWith,  # 关系模型
-    CorrespondsToDisease, CorrespondsToSymptom, EntityType, FromSource, HasEffect, HasSymptom,
-    IndicatesMethod, Manifests, NodeRef, PregnancyContra, ProcessedFrom, Provenance,
-    Restrains, SynergisticWith, TreatsDisease, TreatsPattern,
+    ACTIVE_RELATION_TYPES,  # 注册表与弃用清单
+    DEPRECATED_RELATION_TYPES,
+    RELATION_MODELS,
+    AliasedIn,  # 关系模型
+    AllaysSymptom,
+    BelongsTo,
+    ComposedOf,
+    ContainedIn,
+    ContraindicatedWith,
+    CorrespondsToDisease,
+    CorrespondsToSymptom,
+    EntityType,
+    FromSource,
+    HasEffect,
+    HasSymptom,
+    IndicatesMethod,
+    Manifests,
+    NodeRef,
+    PregnancyContra,
+    ProcessedFrom,
+    Provenance,
+    Restrains,
+    SynergisticWith,
+    TreatsDisease,
+    TreatsPattern,
 )
 from tcm_kg.ontology.enums import (  # 关系属性枚举
-    ContraType, DoseUnit, FormulaRole, PregnancyLevel, SynonymType,
+    ContraType,
+    DoseUnit,
+    FormulaRole,
+    PregnancyLevel,
+    SynonymType,
 )
 
 
@@ -62,7 +86,9 @@ def test_composed_of_domain_violation(prov: Provenance) -> None:
 def test_composed_of_negative_dose(prov: Provenance) -> None:
     """负剂量被拒：dose 必须 ≥ 0。"""
     with pytest.raises(ValidationError):
-        ComposedOf(start=FORMULA("四逆汤"), end=HERB("附子"), dose=-3.0, provenance=prov)  # 负值违规
+        ComposedOf(
+            start=FORMULA("四逆汤"), end=HERB("附子"), dose=-3.0, provenance=prov
+        )  # 负值违规
 
 
 def test_has_effect_valid(prov: Provenance) -> None:
@@ -273,7 +299,9 @@ def test_belongs_to_domain_violation(prov: Provenance) -> None:
 
 def test_from_source_valid_and_category_excluded(prov: Provenance) -> None:
     """知识出处边：实体→Source 合法；Category→Source 违规（类目是导航不是知识）。"""
-    assert FromSource(start=HERB("黄芪"), end=_ref(EntityType.SOURCE, "药典2020"), provenance=prov)  # 合法
+    assert FromSource(
+        start=HERB("黄芪"), end=_ref(EntityType.SOURCE, "药典2020"), provenance=prov
+    )  # 合法
     with pytest.raises(ValidationError, match="定义域违规"):
         FromSource(
             start=_ref(EntityType.CATEGORY, "补虚药"),  # 类目不在 FROM_SOURCE 定义域

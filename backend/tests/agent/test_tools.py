@@ -12,7 +12,10 @@ import pytest  # 测试框架
 
 from tcm_kg.agent.sanitizer import (  # 被测对象①：消毒器
     MASK,  # 掩码占位符常量
-    requires_mask, sanitize_cypher_rows, sanitize_formula, sanitize_herb,  # 消毒函数
+    requires_mask,  # 消毒函数
+    sanitize_cypher_rows,
+    sanitize_formula,
+    sanitize_herb,
 )
 from tcm_kg.agent.tools import AgentTools  # 被测对象②：工具集
 
@@ -59,7 +62,13 @@ def test_sanitize_formula_caution() -> None:
     }
     components = [  # 组成药列表
         {"herb": "附子", "dose": 9.0, "unit": "g", "raw_dose": "三两", "toxicity": "有毒"},  # 毒药
-        {"herb": "干姜", "dose": 6.0, "unit": "g", "raw_dose": "一两五钱", "toxicity": None},  # 无毒
+        {
+            "herb": "干姜",
+            "dose": 6.0,
+            "unit": "g",
+            "raw_dose": "一两五钱",
+            "toxicity": None,
+        },  # 无毒
     ]
     sanitized = sanitize_formula(record, components)  # 消毒
     assert sanitized["usage"] == MASK  # 用法掩码
@@ -184,7 +193,9 @@ def test_tool_match_patterns_scoring() -> None:
 def test_tool_check_contraindications() -> None:
     """配伍禁忌检查工具：三类警示聚合（十八反/妊娠/毒性）。"""
     repo = FakeRepo()  # 假图谱
-    repo.enqueue([{"a": "甘草", "b": "甘遂", "contra_type": "十八反", "verse": "藻戟遂芫俱战草"}])  # 反药对
+    repo.enqueue(
+        [{"a": "甘草", "b": "甘遂", "contra_type": "十八反", "verse": "藻戟遂芫俱战草"}]
+    )  # 反药对
     repo.enqueue([{"a": "巴豆", "level": "禁用"}])  # 妊娠禁用
     repo.enqueue([{"a": "附子", "toxicity": "有毒"}])  # 毒性警示
     tools = AgentTools(repo)  # 工具集
@@ -206,4 +217,6 @@ def test_tool_run_cypher_whitelist() -> None:
     with pytest.raises(ValueError, match="仅允许只读"):  # MERGE 被拒
         tools.run_cypher("MERGE (n:Herb {name:'x'})")
     repo.enqueue([{"name": "黄芪"}])  # 预设只读结果
-    assert tools.run_cypher("MATCH (h:Herb) RETURN h.name AS name LIMIT 5") == [{"name": "黄芪"}]  # 只读放行
+    assert tools.run_cypher("MATCH (h:Herb) RETURN h.name AS name LIMIT 5") == [
+        {"name": "黄芪"}
+    ]  # 只读放行

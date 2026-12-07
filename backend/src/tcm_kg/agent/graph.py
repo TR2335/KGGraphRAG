@@ -164,8 +164,9 @@ class RuleBasedAgent:
     """无 LLM 降级 Agent（垂直切片离线演示）。
 
     规则路由：问题含"证/辨证"→ match_patterns；含"禁忌/相反"→
-    check_contraindications；含"方"→ get_formula；含"药/草"→ get_herb；
-    否则 search_entities。回答为模板化结构（含警示透传）。
+    check_contraindications（引号名不足时按"问题中包含的已知药材名"补足）；
+    实体详情优先引号名、其次问题包含的已知实体名（长名优先）；
+    否则滑窗候选词 search_entities。回答为模板化结构（含警示透传）。
     """
 
     def __init__(self, tools: AgentTools):
@@ -201,10 +202,19 @@ class RuleBasedAgent:
             or "合用" in question
         ):
             herbs = self._extract_names(question)
+            if len(herbs) < 2:
+                # 引号名不足时，退化为问题中包含的已知药材名（按出现位置排序）
+                extra = [
+                    name
+                    for _label, name in self._contained_names(question, ("Herb",))
+                    if name not in herbs
+                ]
+                extra.sort(key=question.index)
+                herbs = herbs + extra
             if len(herbs) >= 2:
                 result = self._tools.check_contraindications(herbs)
                 return self._format_contraindication(result)
-        # 实体详情路由：优先引号内名称
+        # 实体详情路由：优先引号内名称；否则取问题中包含的已知实体名（长名优先）
         names = self._extract_names(question)
         if names:
             if "方" in names[0] or "汤" in names[0] or "散" in names[0] or "丸" in names[0]:
@@ -214,9 +224,18 @@ class RuleBasedAgent:
             detail = self._tools.get_herb(names[0])
             if detail:
                 return self._format_herb(detail)
-        # 检索兜底
-        keyword = self._first_keyword(question)
-        if keyword:
+        else:
+            for label, name in self._contained_names(question, ("Herb", "Formula")):
+                if label == "Formula":
+                    detail = self._tools.get_formula(name)
+                    if detail:
+                        return self._format_formula(detail)
+                else:
+                    detail = self._tools.get_herb(name)
+                    if detail:
+                        return self._format_herb(detail)
+        # 检索兜底：滑窗生成候选词，长词优先、命中即止
+        for keyword in self._keywords(question):
             rows = self._tools.search_entities(keyword)
             if rows:
                 listing = "\n".join(f"- [{r.get('label')}] {r.get('name')}" for r in rows[:8])
@@ -266,15 +285,43 @@ class RuleBasedAgent:
         pattern = f"[{quotes}]([^{quotes}]{{1,20}})[{quotes}]"
         return re.findall(pattern, question)
 
-    @staticmethod
-    def _first_keyword(question: str) -> str | None:
-        """问题中最长的中文词（≥2 字）作为检索词。"""
+    @classmethod
+    def _keywords(cls, question: str) -> list[str]:
+        """检索候选词：问题中文串滑窗，长词优先、去重并过滤停用词。
+
+        贪婪整串截断会产出"黄芪的功效是什"这类查不到的长尾词，
+        滑窗保证"黄芪"级别的实体名片段一定在候选序列里。
+        """
         import re
 
-        words = re.findall(r"[\u4e00-\u9fff]{2,6}", question)
-        stop = {"什么", "怎么", "如何", "哪些", "可以", " please", "请问", "查询", "搜索"}
-        candidates = [w for w in words if w not in stop]
-        return candidates[0] if candidates else None
+        runs = re.findall(r"[一-鿿]{2,}", question)
+        stop = {"什么", "怎么", "如何", "哪些", "可以", "请问", "查询", "搜索"}
+        seen: set[str] = set()
+        out: list[str] = []
+        for size in range(6, 1, -1):  # 长词优先：全名命中优先于片段
+            for run in runs:
+                for i in range(len(run) - size + 1):
+                    word = run[i : i + size]
+                    if word in stop or word in seen:
+                        continue
+                    seen.add(word)
+                    out.append(word)
+        return out
+
+    def _contained_names(
+        self,
+        question: str,
+        labels: tuple[str, ...],
+    ) -> list[tuple[str, str]]:
+        """问题文本中出现的已知实体名，返回 (标签, 名称)，名称长的优先。"""
+        rows = self._tools.entity_names(labels)
+        hits = [
+            (str(r.get("label")), str(r.get("name")))
+            for r in rows
+            if r.get("name") and r["name"] in question
+        ]
+        hits.sort(key=lambda pair: len(pair[1]), reverse=True)
+        return hits
 
     # ---------- 输出模板 ----------
 

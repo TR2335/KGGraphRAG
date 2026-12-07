@@ -96,7 +96,9 @@ class Neo4jRepo:
             session.execute_write(  # 显式写事务（保证 MERGE 落库）
                 lambda tx: tx.run(  # 事务函数内执行 Cypher
                     # label 拼入模板，name/props 走 $ 参数防注入
-                    _ENTITY_CYPHER.format(label=label), name=name, props=props
+                    _ENTITY_CYPHER.format(label=label),
+                    name=name,
+                    props=props,
                 ).consume()
             )
 

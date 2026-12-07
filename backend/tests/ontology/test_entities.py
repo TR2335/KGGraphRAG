@@ -11,11 +11,32 @@ from pydantic import ValidationError  # Pydantic 校验失败异常（非法输�
 
 from tcm_kg.ontology import (  # 被测对象：全部实体模型与注册表
     ENTITY_MODELS,  # 12 类实体的注册表（LABEL → 模型类）
-    Category, Component, DiseaseTCM, DiseaseWM, Effect, EntityBase, Formula, Herb, Pattern,  # 实体模型
-    Provenance, Source, SourceType, SymptomTCM, SymptomWM, TreatmentMethod,  # 溯源与来源
+    Category,  # 实体模型
+    Component,
+    DiseaseTCM,
+    DiseaseWM,
+    Effect,
+    EntityBase,
+    Formula,
+    Herb,
+    Pattern,
+    Provenance,  # 溯源与来源
+    Source,
+    SourceType,
+    SymptomTCM,
+    SymptomWM,
+    TreatmentMethod,
 )
 from tcm_kg.ontology.enums import (  # 实体字段用到的全部枚举
-    DosageForm, Flavor, FormulaType, Meridian, Nature, PatternCategory, PregnancyLevel, SafetyLevel, Toxicity,
+    DosageForm,
+    Flavor,
+    FormulaType,
+    Meridian,
+    Nature,
+    PatternCategory,
+    PregnancyLevel,
+    SafetyLevel,
+    Toxicity,
 )
 
 
@@ -106,7 +127,9 @@ def test_patent_medicine_is_formula_attribute(prov: Provenance) -> None:
 
 def test_disease_tcm_valid(prov: Provenance) -> None:
     """中医疾病：GB/T 编码与类目路径合法保存。"""
-    disease = DiseaseTCM(name="感冒", code="A01", category_path="A01", provenance=prov)  # 国标 A 码实体
+    disease = DiseaseTCM(
+        name="感冒", code="A01", category_path="A01", provenance=prov
+    )  # 国标 A 码实体
     assert disease.code == "A01"  # 编码正确
 
 
@@ -199,8 +222,12 @@ def test_provenance_confidence_bounds() -> None:
     """溯源：置信度边界 [0,1] 闭区间合法，越界被拒；source_id 不许为空串。"""
     from tcm_kg.ontology import ProvenanceMethod  # 局部导入获取方式枚举
 
-    assert Provenance(source_id="s", confidence=1.0, method=ProvenanceMethod.CURATED)  # 上界 1.0 合法
-    assert Provenance(source_id="s", confidence=0.0, method=ProvenanceMethod.LLM_EXTRACT)  # 下界 0.0 合法
+    assert Provenance(
+        source_id="s", confidence=1.0, method=ProvenanceMethod.CURATED
+    )  # 上界 1.0 合法
+    assert Provenance(
+        source_id="s", confidence=0.0, method=ProvenanceMethod.LLM_EXTRACT
+    )  # 下界 0.0 合法
     with pytest.raises(ValidationError):  # 超 1 → 拒
         Provenance(source_id="s", confidence=1.5, method=ProvenanceMethod.LLM_EXTRACT)
     with pytest.raises(ValidationError):  # source_id 空串 → 拒（溯源必须可定位）

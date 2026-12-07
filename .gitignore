@@ -36,8 +36,18 @@ data/cache/
 # ===== 模型缓存 =====
 .cache/
 
-# ===== OS / IDE =====
+# ===== OS / IDE / 本地工具状态 =====
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+.claude/
+.omc/
+.trae/
+
+# ===== 评估运行缓存 =====
+DeepEavl/.deepeval/
+
+# ===== 本地草稿（hello world 占位，不入库）=====
+ces.py
+backend/sshsp.py

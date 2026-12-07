@@ -110,6 +110,26 @@ class AgentTools:
             limit=max(1, min(int(limit), 200)),
         )
 
+    # 名表查询：供规则路由做"问题中包含哪些已知实体名"判断（本地小图谱一次拉取）
+    def entity_names(
+        self,
+        labels: tuple[str, ...] = (
+            "Herb",
+            "Formula",
+            "Pattern",
+            "DiseaseTCM",
+            "SymptomTCM",
+            "TreatmentMethod",
+        ),
+    ) -> list[dict[str, Any]]:
+        """按标签批量取实体名（name/label），供包含性匹配使用。"""
+        return self._repo.run(
+            "MATCH (n) WHERE any(l IN $labels WHERE l IN labels(n)) "
+            "UNWIND [l IN $labels WHERE l IN labels(n)] AS lb "
+            "RETURN n.name AS name, lb AS label",
+            labels=list(labels),
+        )
+
     def graph_stats(self) -> dict[str, Any]:
         """返回数据规模，供运营页和发布检查使用。"""
         labels = getattr(self._repo, "counts_by_label", None)
@@ -131,9 +151,9 @@ class AgentTools:
             CALL apoc.cypher.run(
                 'MATCH (n:' + label + ') WHERE n.name CONTAINS $name
                  OR ANY(a IN coalesce(n.aliases,[]) WHERE a CONTAINS $name)
-                 RETURN label AS label, n.name AS name,
+                 RETURN $label AS label, n.name AS name,
                         n.toxicity AS toxicity, n.safety_level AS safety_level LIMIT $limit',
-                {name: $name, limit: $limit}
+                {name: $name, limit: $limit, label: label}
             ) YIELD value
             RETURN value.label AS label, value.name AS name,
                    value.toxicity AS toxicity, value.safety_level AS safety_level

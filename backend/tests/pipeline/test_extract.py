@@ -16,14 +16,25 @@ from pydantic import BaseModel  # Pydantic 基类
 
 from tcm_kg.ontology import ENTITY_MODELS, RELATION_MODELS, FormulaRole, Nature  # 本体注册表
 from tcm_kg.pipeline.extract import (  # 被测对象：抽取模块组件
-    Checkpoint, ComponentExtract, ExtractJob, ExtractStats, FormulaExtract, HerbExtract,  # 数据结构
-    build_user_prompt, discover_legacy_jobs, extract_cli, format_extract_report,  # 流程函数
-    formula_to_envelopes, herb_to_envelopes, run_extraction,  # 核心转换
+    Checkpoint,  # 数据结构
+    ComponentExtract,
+    ExtractJob,
+    ExtractStats,
+    FormulaExtract,
+    HerbExtract,
+    build_user_prompt,  # 流程函数
+    discover_legacy_jobs,
+    extract_cli,
+    format_extract_report,
+    formula_to_envelopes,  # 核心转换
+    herb_to_envelopes,
+    run_extraction,
 )
 
 
 class FakeResult(BaseModel):
     """LLM 返回包装：抽取数据 + token 数。"""
+
     data: BaseModel  # 结构化抽取结果
     tokens: int | None = None  # token 消耗（可缺省）
 
@@ -165,7 +176,9 @@ def test_checkpoint_resume(tmp_path: Path) -> None:
     checkpoint = Checkpoint(tmp_path / "checkpoint.json")  # 断点文件
     jobs = [ExtractJob(kind="herb", title="黄芪", text="正文")]  # 一个任务
     first = asyncio.run(run_extraction(jobs, llm, tmp_path, checkpoint=checkpoint))  # 第一次
-    second = asyncio.run(run_extraction(jobs, llm, tmp_path, checkpoint=checkpoint))  # 第二次（断点）
+    second = asyncio.run(
+        run_extraction(jobs, llm, tmp_path, checkpoint=checkpoint)
+    )  # 第二次（断点）
     assert first.succeeded == 1 and first.skipped == 0  # 首次成功 1
     assert second.succeeded == 0 and second.skipped == 1  # 二次跳过 1
     assert llm.calls.count("黄芪") == 1  # 未重复调用（省 token）
@@ -212,7 +225,9 @@ def test_discover_and_cli(tmp_path: Path) -> None:
     (raw / "legacy" / "fangji").mkdir(parents=True)  # 方剂目录
     (raw / "legacy" / "zhongyao" / "黄芪.txt").write_text("黄芪正文", encoding="utf-8")  # 正常文件
     (raw / "legacy" / "zhongyao" / "空.txt").write_text("   ", encoding="utf-8")  # 空文件跳过
-    (raw / "legacy" / "fangji" / "四逆汤.txt").write_text("四逆汤正文", encoding="utf-8")  # 方剂文件
+    (raw / "legacy" / "fangji" / "四逆汤.txt").write_text(
+        "四逆汤正文", encoding="utf-8"
+    )  # 方剂文件
 
     jobs = discover_legacy_jobs(raw, "herb")  # 发现药材任务
     assert [j.title for j in jobs] == ["黄芪"]  # 空文件被跳过
