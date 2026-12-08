@@ -16,6 +16,7 @@ data/curated/ 四个清单（C2 人工结构化，C2.6 抽查前为 v0）：
 """
 
 import csv  # CSV 读取（清单文件，utf-8-sig 兼容 BOM）
+import json
 from collections.abc import Iterator  # 迭代器类型注解（生成器产出 envelope 流）
 from typing import Any, ClassVar  # 任意类型/类变量注解
 
@@ -24,12 +25,17 @@ from tcm_kg.ontology import (
     Category,  # 类目实体模型（妊娠禁忌 Category）
     ContraindicatedWith,  # 配伍禁忌关系模型（安全红线边）
     ContraType,  # 禁忌类型枚举（十八反/十九畏）
+    DrugWM,  # 西药实体模型（v1.0 中西药相互作用）
     EntityType,  # 实体类型枚举（NodeRef label 用）
+    InteractionSeverity,  # 相互作用严重度枚举（v1.0）
+    InteractsWith,  # 中西药相互作用关系模型（v1.0）
     NodeRef,  # 关系两端节点引用
+    Passage,  # 权威原文片段实体模型（v1.0）
     PregnancyContra,  # 妊娠禁忌关系模型（安全红线边）
     PregnancyLevel,  # 妊娠禁忌分级枚举（禁用/慎用）
     ProvenanceMethod,  # 溯源方法枚举
     SourceType,  # 数据源类型枚举
+    SupportedBy,  # 原文溯源关系模型（v1.0）
 )
 from tcm_kg.pipeline.parsers.base import (
     Envelope,  # 统一信封类型别名
@@ -56,13 +62,17 @@ class CuratedParser(SourceParser):
 
     CURATED_DIR: ClassVar[str] = "curated"  # curated 清单目录名（与 raw 目录平级）
 
-    # 解析入口：产出 Source 实体后依次解析三个安全清单文件
+    # 解析入口：产出 Source 实体后依次解析安全清单、中西药相互作用与权威原文片段
     def parse(self, raw_dir: Any) -> Iterator[Envelope]:
         curated = raw_dir.parent / self.CURATED_DIR  # curated 目录（raw 的同级目录）
         yield entity_envelope(self.source_entity())  # 首个产出：本源 Source 实体
         yield from self._parse_shiba_fan(curated / "shiba_fan.csv")  # 十八反清单
         yield from self._parse_shijiu_wei(curated / "shijiu_wei.csv")  # 十九畏清单
         yield from self._parse_pregnancy(curated / "pregnancy_contra.csv")  # 妊娠禁忌清单
+        yield from self._parse_herb_drug_interactions(
+            curated / "herb_drug_interactions.csv"
+        )  # 中西药相互作用（v1.0）
+        yield from self._parse_passages(curated / "classic_passages.jsonl")  # 权威原文片段（v1.0）
 
     def _prov_curated(self) -> Any:
         return self._prov(method=ProvenanceMethod.CURATED, confidence=1.0)  # 人工核对：置信度满分
@@ -142,3 +152,73 @@ class CuratedParser(SourceParser):
                     provenance=self._prov_curated(),  # 人工溯源：置信度 1.0
                 )
             )
+
+    # ---------- 中西药相互作用（Ontology v1.0） ----------
+
+    def _parse_herb_drug_interactions(self, path: Any) -> Iterator[Envelope]:
+        if not path.exists():
+            return
+        seen_drugs: set[str] = set()
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                drug_name = row["drug_wm"].strip()
+                herb_name = row["herb"].strip()
+                if not (drug_name and herb_name):
+                    continue
+                if drug_name not in seen_drugs:
+                    seen_drugs.add(drug_name)
+                    aliases = [
+                        a.strip() for a in (row.get("drug_aliases") or "").split("|") if a.strip()
+                    ]
+                    yield entity_envelope(
+                        DrugWM(
+                            name=drug_name,
+                            aliases=aliases,
+                            en_name=(row.get("drug_en") or "").strip() or None,
+                            atc_code=(row.get("atc_code") or "").strip() or None,
+                            drug_class=(row.get("drug_class") or "").strip() or None,
+                            provenance=self._prov_curated(),
+                        )
+                    )
+                yield relation_envelope(
+                    InteractsWith(
+                        start=NodeRef(label=EntityType.HERB, name=herb_name),
+                        end=NodeRef(label=EntityType.DRUG_WM, name=drug_name),
+                        severity=InteractionSeverity(row["severity"].strip()),
+                        mechanism=row["mechanism"].strip(),
+                        clinical_action=row["clinical_action"].strip(),
+                        evidence_grade=(row.get("evidence_grade") or "").strip() or None,
+                        provenance=self._prov_curated(),
+                    )
+                )
+
+    # ---------- 权威原文片段（Ontology v1.0） ----------
+
+    def _parse_passages(self, path: Any) -> Iterator[Envelope]:
+        if not path.exists():
+            return
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            passage = Passage(
+                name=item["id"],
+                source_title=item["source_title"],
+                chapter=item.get("chapter"),
+                locator=item.get("locator"),
+                text=item["text"],
+                license_class=item.get("license_class", "commercial_safe"),
+                provenance=self._prov_curated(),
+            )
+            yield entity_envelope(passage)
+            target_label = item.get("target_label")
+            target_name = item.get("target_name")
+            if target_label and target_name:
+                yield relation_envelope(
+                    SupportedBy(
+                        start=NodeRef(label=EntityType(target_label), name=target_name),
+                        end=NodeRef(label=EntityType.PASSAGE, name=passage.name),
+                        quote_span=item["text"][:120],
+                        provenance=self._prov_curated(),
+                    )
+                )

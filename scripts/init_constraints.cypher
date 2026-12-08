@@ -28,8 +28,37 @@ CREATE CONSTRAINT effect_name_unique IF NOT EXISTS FOR (n:Effect) REQUIRE n.name
 CREATE CONSTRAINT component_name_unique IF NOT EXISTS FOR (n:Component) REQUIRE n.name IS UNIQUE;
 CREATE CONSTRAINT source_name_unique IF NOT EXISTS FOR (n:Source) REQUIRE n.name IS UNIQUE;
 CREATE CONSTRAINT category_name_unique IF NOT EXISTS FOR (n:Category) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT drug_wm_name_unique IF NOT EXISTS FOR (n:DrugWM) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT passage_name_unique IF NOT EXISTS FOR (n:Passage) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT dataset_release_version_unique IF NOT EXISTS FOR (n:DatasetRelease) REQUIRE n.version IS UNIQUE;
 
-// 全文索引（E1.3 fulltext_search 工具；name + aliases，中文分词用 cjk）
+// 全文索引（E1.3 fulltext_search 工具；覆盖规范名/别名/拼音/原文片段，支持中文分词）
 CREATE FULLTEXT INDEX entity_name_fulltext IF NOT EXISTS
-FOR (n:Herb|Formula|DiseaseTCM|Pattern|SymptomTCM|DiseaseWM|SymptomWM|TreatmentMethod|Effect|Component)
-ON EACH [n.name];
+FOR (n:Herb|Formula|DiseaseTCM|Pattern|SymptomTCM|DiseaseWM|SymptomWM|TreatmentMethod|Effect|Component|DrugWM|Passage)
+ON EACH [n.name, n.aliases, n.pinyin, n.text]
+OPTIONS {indexConfig: {`fulltext.analyzer`: 'cjk'}};
+
+// HNSW 向量索引（C10 / ADR-003：1024 维 bge-m3 余弦相似度检索，含 Passage 文本片段）
+CREATE VECTOR INDEX herb_embedding_vector IF NOT EXISTS
+FOR (n:Herb) ON (n.embedding)
+OPTIONS {indexConfig: {`vector.dimensions`: 1024, `vector.similarity_function`: 'cosine'}};
+
+CREATE VECTOR INDEX formula_embedding_vector IF NOT EXISTS
+FOR (n:Formula) ON (n.embedding)
+OPTIONS {indexConfig: {`vector.dimensions`: 1024, `vector.similarity_function`: 'cosine'}};
+
+CREATE VECTOR INDEX pattern_embedding_vector IF NOT EXISTS
+FOR (n:Pattern) ON (n.embedding)
+OPTIONS {indexConfig: {`vector.dimensions`: 1024, `vector.similarity_function`: 'cosine'}};
+
+CREATE VECTOR INDEX symptom_tcm_embedding_vector IF NOT EXISTS
+FOR (n:SymptomTCM) ON (n.embedding)
+OPTIONS {indexConfig: {`vector.dimensions`: 1024, `vector.similarity_function`: 'cosine'}};
+
+CREATE VECTOR INDEX effect_embedding_vector IF NOT EXISTS
+FOR (n:Effect) ON (n.embedding)
+OPTIONS {indexConfig: {`vector.dimensions`: 1024, `vector.similarity_function`: 'cosine'}};
+
+CREATE VECTOR INDEX passage_embedding_vector IF NOT EXISTS
+FOR (n:Passage) ON (n.embedding)
+OPTIONS {indexConfig: {`vector.dimensions`: 1024, `vector.similarity_function`: 'cosine'}};

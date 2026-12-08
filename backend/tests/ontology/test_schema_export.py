@@ -17,17 +17,17 @@ from tcm_kg.ontology import (  # 被测对象：导出函数 + 三个注册表 +
 
 
 def test_ontology_version_matches_design_doc() -> None:
-    """ontology-design.md 当前为 v0.4（semver 0.4.0）；冻结后升 1.0。"""
-    assert ONTOLOGY_VERSION == "0.4.0"  # 版本号与设计文档严格一致（升版必须同步文档）
+    """Ontology v1.0.0（新增 DrugWM/Passage 与 INTERACTS_WITH/SUPPORTED_BY）。"""
+    assert ONTOLOGY_VERSION == "1.0.0"
 
 
 def test_export_covers_all_models() -> None:
-    """导出完备性：12 实体 + 19 关系一个不漏。"""
-    schemas = export_json_schemas()  # 执行导出（模型名 → JSON Schema 字典）
-    entity_labels = {label.value for label in ENTITY_MODELS}  # 实体标签集合
-    relation_names = set(RELATION_MODELS)  # 关系模型名集合
-    assert entity_labels | relation_names == set(schemas)  # 导出键 = 实体 ∪ 关系（不多不少）
-    assert len(schemas) == 12 + 19  # 总数恰为 31
+    """导出完备性：14 实体 + 21 关系一个不漏。"""
+    schemas = export_json_schemas()
+    entity_labels = {label.value for label in ENTITY_MODELS}
+    relation_names = set(RELATION_MODELS)
+    assert entity_labels | relation_names == set(schemas)
+    assert len(schemas) == 14 + 21
 
 
 def test_herb_schema_properties() -> None:

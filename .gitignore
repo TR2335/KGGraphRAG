@@ -29,8 +29,12 @@ data/raw/
 data/parsed/
 data/extracted/
 data/aligned/
+data/aligned-*/
 data/models/
 data/cache/
+data/*.db
+data/*.sqlite*
+*.tmp
 *.log
 
 # ===== 模型缓存 =====

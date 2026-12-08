@@ -21,6 +21,7 @@ TCM_LLM__API_KEY、TCM_NEO4J__URI、TCM_EMBEDDING__DEVICE。
 """
 
 from functools import lru_cache  # 函数缓存工具，用于 get_settings 单例
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr  # 基类、字段与密文类型
 from pydantic_settings import BaseSettings, SettingsConfigDict  # 环境变量配置加载基类
@@ -48,6 +49,15 @@ class Neo4jSettings(BaseModel):
     user: str = "neo4j"  # 数据库用户名
     password: SecretStr = SecretStr("tcmkg-dev-password")  # 密码（密文），本地开发默认值
     database: str = "neo4j"  # 数据库名
+
+
+class StorageSettings(BaseModel):
+    """可插拔图谱存储后端配置（默认 neo4j；可选零许可 sqlite 混合引擎）。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    backend: Literal["neo4j", "sqlite"] = "neo4j"
+    sqlite_path: str = "data/tcm_kg.db"
 
 
 # 本地嵌入模型配置：bge-m3（ADR-004），model_name 支持本地目录路径
@@ -79,6 +89,8 @@ class ApiSettings(BaseModel):
     max_chat_steps: int = Field(default=8, ge=1, le=32)  # Agent 对话循环最大步数
     max_graph_limit: int = Field(default=300, ge=1, le=2000)  # 图查询单次返回上限
     rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)  # 每分钟限流阈值
+    api_key: SecretStr | None = None  # 可选生产 API Key（设置后校验 X-API-Key/Bearer）
+    store_path: str = ":memory:"  # 反馈/会话/审计 SQLite 路径（生产建议 data/tcm_audit.db）
 
 
 # 可观测配置：Langfuse 自托管（经 compose profile 启动）
@@ -142,6 +154,25 @@ class _EmbeddingEnvironmentSettings(BaseSettings):
     batch_size: int = Field(default=32, ge=1)  # 单批编码文本条数
 
 
+class _StorageEnvironmentSettings(BaseSettings):
+    """只加载存储后端配置，避免离线 CLI 被 LLM 必填校验阻断。"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_prefix="TCM_STORAGE__",
+        extra="ignore",
+    )
+
+    backend: Literal["neo4j", "sqlite"] = "neo4j"
+    sqlite_path: str = "data/tcm_kg.db"
+
+
+def load_storage_settings() -> StorageSettings:
+    """加载可插拔存储后端配置（neo4j | sqlite）。"""
+    return StorageSettings.model_validate(_StorageEnvironmentSettings().model_dump())
+
+
 # 加载 Neo4j 子配置（离线 CLI 用，绕过 LLM 必填校验）
 def load_neo4j_settings() -> Neo4jSettings:
     """加载 Neo4j 子配置；不触发 LLM 必填校验。"""
@@ -175,6 +206,7 @@ class Settings(BaseSettings):
         default_factory=lambda: LLMSettings.model_validate({}),
     )
     neo4j: Neo4jSettings = Field(default_factory=Neo4jSettings)  # Neo4j 连接配置
+    storage: StorageSettings = Field(default_factory=StorageSettings)  # 存储后端切换配置
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)  # 嵌入模型配置
     api: ApiSettings = Field(default_factory=ApiSettings)  # FastAPI 服务配置
     observability: ObservabilitySettings = Field(

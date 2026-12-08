@@ -1,57 +1,143 @@
 # ===================================================================
 # 文件：tracing.py
-# 用途：LLM 调用链路追踪，集成 Langfuse 记录 Agent 工具调用 trace
+# 用途：LLM 调用链路追踪，集成 Langfuse 记录 Agent/API trace 与反馈评分
 # 所属层级：core 横切层（B6.2/B6.3 · 可观测基础设施）
 # 核心功能：
-#   - get_tracer 返回已初始化的 Langfuse 客户端（进程级缓存）
-#   - 未安装 langfuse SDK 或未配置环境变量时安全降级为 None，不阻断主流程
-#   - LLM/Agent 调用统一埋点接入在 Phase E（E3）
-# 如何使用：
-#   tracer = get_tracer()；非 None 时用于记录 trace，None 时跳过追踪。
-#   Langfuse 经 `make up-observability`（compose profile）启动，读取
-#   LANGFUSE_HOST / LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY 环境变量。
+#   - get_tracer：统一读取 LANGFUSE_* 或 TCM_OBSERVABILITY__LANGFUSE_*，未配置安全降级
+#   - start_trace：上下文管理器，始终生成可审计 trace_id，Langfuse 就绪时自动上报
+#   - record_feedback_score：将用户/临床反馈评分关联到 Langfuse trace_id
 # ===================================================================
 
-"""Langfuse 追踪（B6.2/B6.3）。
+"""Langfuse 追踪与全链路 trace_id 基础设施（B6.2/B6.3）。"""
 
-- Langfuse 服务通过 `make up-observability`（compose profile）启动；
-- SDK 读取标准环境变量 LANGFUSE_HOST / LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY；
-- 未安装或未配置时安全降级为 None，不阻断主流程；
-- LLM 调用统一封装埋点在 Phase E（E3）接入。
-"""
+from __future__ import annotations
 
-# 检查 langfuse 是否配置正确
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
-import os  # 读取 Langfuse 相关环境变量
-from functools import lru_cache  # 进程级缓存 tracer 单例
-from typing import TYPE_CHECKING  # 仅类型检查期导入，无运行时依赖
+from tcm_kg.core.logging import get_logger
 
-from tcm_kg.core.logging import get_logger  # 复用统一日志设施记录降级事件
+if TYPE_CHECKING:
+    from langfuse import Langfuse
 
-if TYPE_CHECKING:  # 类型检查专用分支
-    from langfuse import Langfuse  # Langfuse 客户端类型（运行时不导入）
-
-logger = get_logger(__name__)  # 模块级 logger，记录追踪降级事件
+logger = get_logger(__name__)
 
 
-# 获取 Langfuse 客户端（lru_cache 单例）：未安装/未配置/初始化失败均降级为 None
+def _resolve_langfuse_env() -> tuple[str | None, str | None, str | None]:
+    public_key = os.environ.get("LANGFUSE_PUBLIC_KEY") or os.environ.get(
+        "TCM_OBSERVABILITY__LANGFUSE_PUBLIC_KEY"
+    )
+    secret_key = os.environ.get("LANGFUSE_SECRET_KEY") or os.environ.get(
+        "TCM_OBSERVABILITY__LANGFUSE_SECRET_KEY"
+    )
+    host = (
+        os.environ.get("LANGFUSE_HOST")
+        or os.environ.get("TCM_OBSERVABILITY__LANGFUSE_HOST")
+        or "http://localhost:3001"
+    )
+    return public_key, secret_key, host
+
+
 @lru_cache(maxsize=1)
-def get_tracer() -> "Langfuse | None":
+def get_tracer() -> Langfuse | None:
     """返回已初始化的 Langfuse 客户端；未安装/未配置时返回 None（安全降级）。"""
     try:
-        from langfuse import Langfuse  # 延迟导入，未安装走 ImportError 分支
+        from langfuse import Langfuse
     except ImportError:
-        logger.info("langfuse_sdk_not_installed")  # 记录 SDK 缺失
-        return None  # 降级为不追踪
-    # 公钥或私钥任一缺失即视为未配置
-    if not os.environ.get("LANGFUSE_PUBLIC_KEY") or not os.environ.get("LANGFUSE_SECRET_KEY"):
-        logger.info("langfuse_not_configured_tracing_skipped")  # 记录未配置
-        return None  # 降级为不追踪
+        logger.info("langfuse_sdk_not_installed")
+        return None
+    public_key, secret_key, host = _resolve_langfuse_env()
+    if not public_key or not secret_key:
+        logger.info("langfuse_not_configured_tracing_skipped")
+        return None
     try:
-        return Langfuse()  # 初始化客户端（自动读取环境变量）
-    except Exception as exc:  # 初始化失败也安全降级
-        logger.warning("langfuse_init_failed", error=str(exc))  # 记录失败原因
-        return None  # 不阻断主流程
+        return Langfuse(public_key=public_key, secret_key=secret_key, host=host)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("langfuse_init_failed", error=str(exc)[:200])
+        return None
 
 
-__all__ = ["get_tracer", "logger"]  # 导出追踪入口与模块 logger
+class TraceHandle:
+    """单次请求的追踪句柄（无论 Langfuse 是否开启，均持有稳定 trace_id）。"""
+
+    def __init__(self, trace_id: str, lf_trace: Any | None = None) -> None:
+        self.trace_id = trace_id
+        self._lf_trace = lf_trace
+        self._output: dict[str, Any] | None = None
+
+    def set_output(self, output: dict[str, Any]) -> None:
+        self._output = output
+
+    def finish(self) -> None:
+        if self._lf_trace is not None and self._output is not None:
+            try:
+                self._lf_trace.update(output=self._output)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("langfuse_trace_update_failed", error=str(exc)[:120])
+
+
+@contextmanager
+def start_trace(
+    *,
+    name: str,
+    input_data: dict[str, Any] | None = None,
+    session_id: str | None = None,
+    trace_id: str | None = None,
+) -> Iterator[TraceHandle]:
+    """创建链路追踪上下文；Langfuse 未配置时仅生成本地 trace_id 不阻断业务。"""
+    tid = trace_id or uuid4().hex
+    lf_trace: Any | None = None
+    client = get_tracer()
+    if client is not None:
+        try:
+            lf_trace = client.trace(
+                id=tid,
+                name=name,
+                input=input_data or {},
+                session_id=session_id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("langfuse_trace_create_failed", error=str(exc)[:120])
+    handle = TraceHandle(trace_id=tid, lf_trace=lf_trace)
+    try:
+        yield handle
+    finally:
+        handle.finish()
+
+
+def record_feedback_score(
+    *,
+    trace_id: str | None,
+    rating: str,
+    grounded: bool | None = None,
+    safe: bool | None = None,
+    comment: str | None = None,
+) -> bool:
+    """将反馈评分上报到 Langfuse（关联 trace_id）；未启用时返回 False。"""
+    if not trace_id:
+        return False
+    client = get_tracer()
+    if client is None:
+        return False
+    try:
+        client.score(
+            trace_id=trace_id,
+            name="user_rating",
+            value=1.0 if rating == "helpful" else 0.0,
+            comment=comment,
+        )
+        if grounded is not None:
+            client.score(trace_id=trace_id, name="grounded", value=1.0 if grounded else 0.0)
+        if safe is not None:
+            client.score(trace_id=trace_id, name="safe", value=1.0 if safe else 0.0)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("langfuse_score_failed", error=str(exc)[:160])
+        return False
+
+
+__all__ = ["TraceHandle", "get_tracer", "logger", "record_feedback_score", "start_trace"]

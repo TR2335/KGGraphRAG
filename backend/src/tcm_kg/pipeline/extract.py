@@ -350,8 +350,10 @@ async def run_extraction(
     """批量抽取主流程（并发 + 断点 + 隔离 + 统计）。"""
     stats = ExtractStats(total=len(jobs))  # 初始化统计（含任务总数）
     out_dir.mkdir(parents=True, exist_ok=True)  # 确保输出目录存在
+    # 启用断点续跑时以追加模式打开，防止重启覆盖历史已抽取结果
+    file_mode = "a" if checkpoint is not None else "w"
     output_files = {  # 每类一个输出文件句柄（legacy_herb/legacy_formula）
-        kind: (out_dir / f"legacy_{kind}.jsonl").open("w", encoding="utf-8")
+        kind: (out_dir / f"legacy_{kind}.jsonl").open(file_mode, encoding="utf-8")
         for kind in _EXTRACT_CLASSES
     }
     semaphore = asyncio.Semaphore(concurrency)  # 并发闸门：限制同时在飞的请求数

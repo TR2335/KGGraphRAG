@@ -1,6 +1,6 @@
 {
-  "ontology_version": "0.4.0",
-  "model_count": 31,
+  "ontology_version": "1.0.0",
+  "model_count": 35,
   "schemas": {
     "Herb": {
       "$defs": {
@@ -123,7 +123,6 @@
         }
       },
       "additionalProperties": false,
-      "description": "中药（饮片级，§2.1）。规范名以 2020 药典收载名为准（UNIQUE）。",
       "properties": {
         "provenance": {
           "$ref": "#/$defs/Provenance"
@@ -1492,6 +1491,245 @@
       "title": "Category",
       "type": "object"
     },
+    "DrugWM": {
+      "$defs": {
+        "Provenance": {
+          "additionalProperties": false,
+          "description": "出处与置信度。\n\n- source_id 指向 Source 节点，加载时同步建立 FROM_SOURCE 关系；\n- confidence 约定见 ProvenanceMethod 文档字符串；\n- 同一事实多源冲突时保留全部边并在边属性记录各源，展示层按 confidence 排序。",
+          "properties": {
+            "source_id": {
+              "description": "指向 Source 节点（同步建立 FROM_SOURCE 关系）",
+              "minLength": 1,
+              "title": "Source Id",
+              "type": "string"
+            },
+            "confidence": {
+              "description": "置信度 0-1：curated=1.0 / db_import=0.95 / llm_extract=模型自评",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Confidence",
+              "type": "number"
+            },
+            "extracted_at": {
+              "description": "入库时间（UTC）",
+              "format": "date-time",
+              "title": "Extracted At",
+              "type": "string"
+            },
+            "method": {
+              "$ref": "#/$defs/ProvenanceMethod",
+              "description": "获取方式"
+            }
+          },
+          "required": [
+            "source_id",
+            "confidence",
+            "method"
+          ],
+          "title": "Provenance",
+          "type": "object"
+        },
+        "ProvenanceMethod": {
+          "description": "知识获取方式（§5）。\n\n置信度约定：curated=1.0；db_import=0.95；llm_extract=模型自评（默认 0.7）；\nmanual_review 永远最高优先（多源冲突展示按 confidence 排序）。",
+          "enum": [
+            "curated",
+            "db_import",
+            "llm_extract",
+            "manual_review"
+          ],
+          "title": "ProvenanceMethod",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "西药/现代药物（v1.0）：用于中西药相互作用安全核验（ATC/通用名）。",
+      "properties": {
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "name": {
+          "description": "通用名（UNIQUE），如 华法林",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "aliases": {
+          "description": "别名/商品名",
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "en_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "英文通用名，如 Warfarin",
+          "title": "En Name"
+        },
+        "atc_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "WHO ATC 编码，如 B01AA03",
+          "title": "Atc Code"
+        },
+        "drug_class": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "药理分类，如 抗凝药",
+          "title": "Drug Class"
+        }
+      },
+      "required": [
+        "provenance",
+        "name"
+      ],
+      "title": "DrugWM",
+      "type": "object"
+    },
+    "Passage": {
+      "$defs": {
+        "Provenance": {
+          "additionalProperties": false,
+          "description": "出处与置信度。\n\n- source_id 指向 Source 节点，加载时同步建立 FROM_SOURCE 关系；\n- confidence 约定见 ProvenanceMethod 文档字符串；\n- 同一事实多源冲突时保留全部边并在边属性记录各源，展示层按 confidence 排序。",
+          "properties": {
+            "source_id": {
+              "description": "指向 Source 节点（同步建立 FROM_SOURCE 关系）",
+              "minLength": 1,
+              "title": "Source Id",
+              "type": "string"
+            },
+            "confidence": {
+              "description": "置信度 0-1：curated=1.0 / db_import=0.95 / llm_extract=模型自评",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Confidence",
+              "type": "number"
+            },
+            "extracted_at": {
+              "description": "入库时间（UTC）",
+              "format": "date-time",
+              "title": "Extracted At",
+              "type": "string"
+            },
+            "method": {
+              "$ref": "#/$defs/ProvenanceMethod",
+              "description": "获取方式"
+            }
+          },
+          "required": [
+            "source_id",
+            "confidence",
+            "method"
+          ],
+          "title": "Provenance",
+          "type": "object"
+        },
+        "ProvenanceMethod": {
+          "description": "知识获取方式（§5）。\n\n置信度约定：curated=1.0；db_import=0.95；llm_extract=模型自评（默认 0.7）；\nmanual_review 永远最高优先（多源冲突展示按 confidence 排序）。",
+          "enum": [
+            "curated",
+            "db_import",
+            "llm_extract",
+            "manual_review"
+          ],
+          "title": "ProvenanceMethod",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "权威文献原文片段（v1.0）：承载药典/典籍/指南逐字证据，与结构化图谱双向关联。",
+      "properties": {
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "name": {
+          "description": "片段唯一标识（UNIQUE），如 passage:shl:sinitang",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "source_title": {
+          "description": "文献/标准书名，如 伤寒论",
+          "minLength": 1,
+          "title": "Source Title",
+          "type": "string"
+        },
+        "chapter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "章节名",
+          "title": "Chapter"
+        },
+        "locator": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "条文号/页码定位",
+          "title": "Locator"
+        },
+        "text": {
+          "description": "原文或规范摘要片段",
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "license_class": {
+          "default": "commercial_safe",
+          "description": "片段商用许可分级",
+          "enum": [
+            "commercial_safe",
+            "attribution_required",
+            "non_commercial_only"
+          ],
+          "title": "License Class",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provenance",
+        "name",
+        "source_title",
+        "text"
+      ],
+      "title": "Passage",
+      "type": "object"
+    },
     "ComposedOf": {
       "$defs": {
         "DoseUnit": {
@@ -1518,7 +1756,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -1690,7 +1930,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -1813,7 +2055,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -1923,7 +2167,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2033,7 +2279,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2143,7 +2391,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2259,7 +2509,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2369,7 +2621,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2492,7 +2746,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2624,7 +2880,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2752,7 +3010,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2878,7 +3138,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -2998,7 +3260,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -3118,7 +3382,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -3241,7 +3507,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -3351,7 +3619,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -3461,7 +3731,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -3584,7 +3856,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -3694,7 +3968,9 @@
             "Effect",
             "Component",
             "Source",
-            "Category"
+            "Category",
+            "DrugWM",
+            "Passage"
           ],
           "title": "EntityType",
           "type": "string"
@@ -3786,6 +4062,286 @@
         "provenance"
       ],
       "title": "AliasedIn",
+      "type": "object"
+    },
+    "InteractsWith": {
+      "$defs": {
+        "EntityType": {
+          "description": "实体 Label 总表（12 类，§2）。",
+          "enum": [
+            "Herb",
+            "Formula",
+            "DiseaseTCM",
+            "Pattern",
+            "SymptomTCM",
+            "DiseaseWM",
+            "SymptomWM",
+            "TreatmentMethod",
+            "Effect",
+            "Component",
+            "Source",
+            "Category",
+            "DrugWM",
+            "Passage"
+          ],
+          "title": "EntityType",
+          "type": "string"
+        },
+        "InteractionSeverity": {
+          "description": "中西药相互作用严重程度分级（Ontology v1.0）。",
+          "enum": [
+            "contraindicated",
+            "major",
+            "moderate",
+            "minor"
+          ],
+          "title": "InteractionSeverity",
+          "type": "string"
+        },
+        "NodeRef": {
+          "additionalProperties": false,
+          "description": "节点引用：一条边的起点/终点（label + 规范名）。",
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/EntityType"
+            },
+            "name": {
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "name"
+          ],
+          "title": "NodeRef",
+          "type": "object"
+        },
+        "Provenance": {
+          "additionalProperties": false,
+          "description": "出处与置信度。\n\n- source_id 指向 Source 节点，加载时同步建立 FROM_SOURCE 关系；\n- confidence 约定见 ProvenanceMethod 文档字符串；\n- 同一事实多源冲突时保留全部边并在边属性记录各源，展示层按 confidence 排序。",
+          "properties": {
+            "source_id": {
+              "description": "指向 Source 节点（同步建立 FROM_SOURCE 关系）",
+              "minLength": 1,
+              "title": "Source Id",
+              "type": "string"
+            },
+            "confidence": {
+              "description": "置信度 0-1：curated=1.0 / db_import=0.95 / llm_extract=模型自评",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Confidence",
+              "type": "number"
+            },
+            "extracted_at": {
+              "description": "入库时间（UTC）",
+              "format": "date-time",
+              "title": "Extracted At",
+              "type": "string"
+            },
+            "method": {
+              "$ref": "#/$defs/ProvenanceMethod",
+              "description": "获取方式"
+            }
+          },
+          "required": [
+            "source_id",
+            "confidence",
+            "method"
+          ],
+          "title": "Provenance",
+          "type": "object"
+        },
+        "ProvenanceMethod": {
+          "description": "知识获取方式（§5）。\n\n置信度约定：curated=1.0；db_import=0.95；llm_extract=模型自评（默认 0.7）；\nmanual_review 永远最高优先（多源冲突展示按 confidence 排序）。",
+          "enum": [
+            "curated",
+            "db_import",
+            "llm_extract",
+            "manual_review"
+          ],
+          "title": "ProvenanceMethod",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "INTERACTS_WITH：Herb → DrugWM（中西药相互作用，v1.0 临床安全核心边）。",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/NodeRef"
+        },
+        "end": {
+          "$ref": "#/$defs/NodeRef"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "severity": {
+          "$ref": "#/$defs/InteractionSeverity",
+          "description": "严重程度（contraindicated/major/moderate/minor）"
+        },
+        "mechanism": {
+          "description": "药理/药代动力学相互作用机制",
+          "minLength": 1,
+          "title": "Mechanism",
+          "type": "string"
+        },
+        "clinical_action": {
+          "description": "临床处置建议（避免联用/监测INR等）",
+          "minLength": 1,
+          "title": "Clinical Action",
+          "type": "string"
+        },
+        "evidence_grade": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "循证等级/来源依据",
+          "title": "Evidence Grade"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "provenance",
+        "severity",
+        "mechanism",
+        "clinical_action"
+      ],
+      "title": "InteractsWith",
+      "type": "object"
+    },
+    "SupportedBy": {
+      "$defs": {
+        "EntityType": {
+          "description": "实体 Label 总表（12 类，§2）。",
+          "enum": [
+            "Herb",
+            "Formula",
+            "DiseaseTCM",
+            "Pattern",
+            "SymptomTCM",
+            "DiseaseWM",
+            "SymptomWM",
+            "TreatmentMethod",
+            "Effect",
+            "Component",
+            "Source",
+            "Category",
+            "DrugWM",
+            "Passage"
+          ],
+          "title": "EntityType",
+          "type": "string"
+        },
+        "NodeRef": {
+          "additionalProperties": false,
+          "description": "节点引用：一条边的起点/终点（label + 规范名）。",
+          "properties": {
+            "label": {
+              "$ref": "#/$defs/EntityType"
+            },
+            "name": {
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "name"
+          ],
+          "title": "NodeRef",
+          "type": "object"
+        },
+        "Provenance": {
+          "additionalProperties": false,
+          "description": "出处与置信度。\n\n- source_id 指向 Source 节点，加载时同步建立 FROM_SOURCE 关系；\n- confidence 约定见 ProvenanceMethod 文档字符串；\n- 同一事实多源冲突时保留全部边并在边属性记录各源，展示层按 confidence 排序。",
+          "properties": {
+            "source_id": {
+              "description": "指向 Source 节点（同步建立 FROM_SOURCE 关系）",
+              "minLength": 1,
+              "title": "Source Id",
+              "type": "string"
+            },
+            "confidence": {
+              "description": "置信度 0-1：curated=1.0 / db_import=0.95 / llm_extract=模型自评",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Confidence",
+              "type": "number"
+            },
+            "extracted_at": {
+              "description": "入库时间（UTC）",
+              "format": "date-time",
+              "title": "Extracted At",
+              "type": "string"
+            },
+            "method": {
+              "$ref": "#/$defs/ProvenanceMethod",
+              "description": "获取方式"
+            }
+          },
+          "required": [
+            "source_id",
+            "confidence",
+            "method"
+          ],
+          "title": "Provenance",
+          "type": "object"
+        },
+        "ProvenanceMethod": {
+          "description": "知识获取方式（§5）。\n\n置信度约定：curated=1.0；db_import=0.95；llm_extract=模型自评（默认 0.7）；\nmanual_review 永远最高优先（多源冲突展示按 confidence 排序）。",
+          "enum": [
+            "curated",
+            "db_import",
+            "llm_extract",
+            "manual_review"
+          ],
+          "title": "ProvenanceMethod",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "description": "SUPPORTED_BY：核心临床实体 → Passage（结构化知识到权威原文片段的双向溯源，v1.0）。",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/NodeRef"
+        },
+        "end": {
+          "$ref": "#/$defs/NodeRef"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "quote_span": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "精确引文句段",
+          "title": "Quote Span"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "provenance"
+      ],
+      "title": "SupportedBy",
       "type": "object"
     }
   }

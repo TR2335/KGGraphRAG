@@ -31,7 +31,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator  # Pydantic �
 from tcm_kg.ontology.entities import EntityType  # 实体类型枚举：域校验用
 
 # 本体枚举：配伍禁忌/剂量单位/配伍角色/妊娠分级/七情类型（import 行近 100 宽，故用上方注释）
-from tcm_kg.ontology.enums import ContraType, DoseUnit, FormulaRole, PregnancyLevel, SynonymType
+from tcm_kg.ontology.enums import (
+    ContraType,
+    DoseUnit,
+    FormulaRole,
+    InteractionSeverity,
+    PregnancyLevel,
+    SynonymType,
+)
 from tcm_kg.ontology.provenance import Provenance  # 溯源四元组：每条边统一携带（§5）
 
 PREGNANCY_CATEGORY_NAME: str = "妊娠禁忌"  # 妊娠禁忌边的目标节点名（双轨建模）
@@ -298,9 +305,43 @@ class AliasedIn(RelationBase):
     END_LABELS = frozenset({EntityType.SOURCE})
 
 
+class InteractsWith(RelationBase):
+    """INTERACTS_WITH：Herb → DrugWM（中西药相互作用，v1.0 临床安全核心边）。"""
+
+    RELATION_TYPE = "INTERACTS_WITH"
+    START_LABELS = frozenset({EntityType.HERB})
+    END_LABELS = frozenset({EntityType.DRUG_WM})
+
+    severity: InteractionSeverity = Field(
+        description="严重程度（contraindicated/major/moderate/minor）"
+    )
+    mechanism: str = Field(min_length=1, description="药理/药代动力学相互作用机制")
+    clinical_action: str = Field(min_length=1, description="临床处置建议（避免联用/监测INR等）")
+    evidence_grade: str | None = Field(default=None, description="循证等级/来源依据")
+
+
+class SupportedBy(RelationBase):
+    """SUPPORTED_BY：核心临床实体 → Passage（结构化知识到权威原文片段的双向溯源，v1.0）。"""
+
+    RELATION_TYPE = "SUPPORTED_BY"
+    START_LABELS = frozenset(
+        {
+            EntityType.HERB,
+            EntityType.FORMULA,
+            EntityType.PATTERN,
+            EntityType.DISEASE_TCM,
+            EntityType.TREATMENT_METHOD,
+            EntityType.DRUG_WM,
+        }
+    )
+    END_LABELS = frozenset({EntityType.PASSAGE})
+
+    quote_span: str | None = Field(default=None, description="精确引文句段")
+
+
 RelationModel = type[RelationBase]  # 关系模型类类型别名，便于注解复用
 
-# 全部 19 个关系模型类（对应 18 种 Cypher 边类型：两个 CORRESPONDS_TO 类共享同一类型名）
+# 全部 21 个关系模型类（对应 20 种 Cypher 边类型：两个 CORRESPONDS_TO 类共享同一类型名）
 _RELATION_CLASSES: tuple[RelationModel, ...] = (
     ComposedOf,  # 方剂组成
     HasEffect,  # 具有功效
@@ -321,6 +362,8 @@ _RELATION_CLASSES: tuple[RelationModel, ...] = (
     ContainedIn,  # 含有成分
     Manifests,  # 西医疾病表现
     AliasedIn,  # 别名著录出处
+    InteractsWith,  # 中西药相互作用（v1.0）
+    SupportedBy,  # 原文片段溯源（v1.0）
 )
 
 # 关系名 → 关系类的映射字典，供导出/校验/加载器按名查找关系模型

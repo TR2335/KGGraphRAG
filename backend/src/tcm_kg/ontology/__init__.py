@@ -23,11 +23,13 @@ from tcm_kg.ontology.entities import (  # 实体模型层：12 类实体 + 注�
     Component,  # 化学成分（二阶段预留）
     DiseaseTCM,  # 中医疾病
     DiseaseWM,  # 西医疾病
+    DrugWM,  # 西药/化学药（v1.0）
     Effect,  # 功效
     EntityBase,  # 实体公共基类
-    EntityType,  # 实体 Label 枚举（12 类）
+    EntityType,  # 实体 Label 枚举（14 类）
     Formula,  # 方剂
     Herb,  # 中药（饮片级）
+    Passage,  # 权威原文片段（v1.0）
     Pattern,  # 证候
     Source,  # 知识来源出处
     SymptomTCM,  # 中医症状
@@ -41,6 +43,7 @@ from tcm_kg.ontology.enums import (  # 枚举层：15 类规范术语约束
     Flavor,  # 药味
     FormulaRole,  # 君臣佐使配伍角色
     FormulaType,  # 方剂类型（经方/时方/中成药）
+    InteractionSeverity,  # 中西药相互作用分级（v1.0）
     Meridian,  # 归经（十二经）
     Nature,  # 药性（八级）
     PatternCategory,  # 证候分类（8 类）
@@ -70,12 +73,14 @@ from tcm_kg.ontology.relations import (  # 关系模型层：18 种边类型
     HasEffect,  # 具有功效
     HasSymptom,  # 证/病表现为症状
     IndicatesMethod,  # 方剂体现治法
+    InteractsWith,  # 中西药相互作用（v1.0）
     Manifests,  # 西医疾病表现症状
     NodeRef,  # 节点引用（边起止点）
     PregnancyContra,  # 妊娠禁忌
     ProcessedFrom,  # 炮制品溯源
     RelationBase,  # 关系公共基类
     Restrains,  # 七情制约（相畏/相杀）
+    SupportedBy,  # 原文片段溯源（v1.0）
     SynergisticWith,  # 七情增效（相须/相使）
     TreatsDisease,  # 主治中医疾病
     TreatsPattern,  # 主治证候
@@ -104,6 +109,8 @@ __all__ = [
     "Component",
     "Source",
     "Category",
+    "DrugWM",
+    "Passage",
     # 关系
     "RELATION_MODELS",
     "ACTIVE_RELATION_TYPES",
@@ -130,6 +137,8 @@ __all__ = [
     "ContainedIn",
     "Manifests",
     "AliasedIn",
+    "InteractsWith",
+    "SupportedBy",
     # 枚举
     "Nature",
     "Flavor",
@@ -146,6 +155,7 @@ __all__ = [
     "PatternCategory",
     "SourceType",
     "ProvenanceMethod",
+    "InteractionSeverity",
     # 其他
     "Provenance",
     "export_json_schemas",

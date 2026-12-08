@@ -33,7 +33,31 @@ C1.8 仅登记获取途径，不入 data/raw。
 
 # 总结来说，这个文件就是整个知识图谱项目的 "食材清单"，
 # 定义了从哪里下载什么数据、叫什么名字、放在哪个目录。
-from tcm_kg.pipeline.download import FileSpec, SourceSpec  # 数据源/文件两级规格定义
+from tcm_kg.pipeline.download import (  # 数据源/文件两级规格定义与许可分级
+    DataProfile,
+    FileSpec,
+    LicenseClass,
+    SourceSpec,
+)
+
+# 数据源 ID → 许可分级（C9/商业发布门禁依据：commercial profile 严禁含 non_commercial_only）
+SOURCE_ID_LICENSE: dict[str, LicenseClass] = {
+    "src-curator-v0": "commercial_safe",
+    "src-nmm": "attribution_required",  # CC-BY-4.0
+    "src-gbt15657": "attribution_required",  # 公开国标分类码
+    "src-openkg": "attribution_required",  # OpenKG 共享协议
+    "src-symmap": "non_commercial_only",  # 学术资源（NAR 2019）
+    "src-batman": "non_commercial_only",  # CC BY-NC 4.0（严禁商用）
+    "src-legacy-txt": "non_commercial_only",  # 历史爬取文本（版权未清）
+}
+
+
+def is_source_allowed(source_id: str, profile: DataProfile) -> bool:
+    """判定 source_id 在目标发布 profile 下是否合规放行。"""
+    if profile == "research":
+        return True
+    license_cls = SOURCE_ID_LICENSE.get(source_id, "non_commercial_only")
+    return license_cls in ("commercial_safe", "attribution_required")
 
 _SYMMAP_BASE = "http://www.symmap.org/static/download/V2.0"  # SymMap v2.0 下载基址
 
@@ -51,6 +75,8 @@ _SYM_MAP = SourceSpec(
     name="symmap",  # 源标识：写入 manifest 的 source 字段
     version="v2.0",  # SymMap 版本号
     subdir="symmap",  # 原始文件存放子目录 data/raw/symmap/
+    license_class="non_commercial_only",
+    license_note="Academic resource (NAR 2019); requires citation, non-commercial use.",
     files=(  # 七类描述文件清单（下方逐行注明各自规模/用途）
         _symmap("SMHB"),  # Herb 698（含性味归经）
         _symmap("SMTS"),  # TCM symptom 2285
@@ -70,6 +96,8 @@ BATMAN_TCM = SourceSpec(
     name="batman",  # 源标识
     version="2.0",  # BATMAN-TCM 版本号
     subdir="batman",  # 存放子目录 data/raw/batman/
+    license_class="non_commercial_only",
+    license_note="CC BY-NC 4.0 — strictly non-commercial.",
     files=(  # 复方表 + 药材表（成分表 >1GB 属二阶段，见下）
         FileSpec(
             url=f"{_BATMAN_BASE}/batman_formulas.csv",  # 复方表直链
@@ -86,6 +114,8 @@ NMM_DATA = SourceSpec(
     name="nmm",  # 源标识
     version="2020-chp",  # 对应 2020 版《中国药典》
     subdir="nmm",  # 存放子目录 data/raw/nmm/
+    license_class="attribution_required",
+    license_note="CC-BY-4.0 (shennong-program/nmm-data).",
     files=(
         FileSpec(
             url=(  # GitHub raw 直链（CC-BY-4.0）
@@ -102,6 +132,8 @@ OPENKG_174 = SourceSpec(
     name="openkg",  # 源标识
     version="174-formulas",  # 数据集版本：174 首经典方剂
     subdir="openkg",  # 存放子目录 data/raw/openkg/
+    license_class="attribution_required",
+    license_note="OpenKG shared dataset; preserve source attribution.",
     files=(
         FileSpec(
             url=(  # OpenKG 数据集下载直链（data.openkg.cn）
@@ -118,6 +150,8 @@ GBT_15657 = SourceSpec(
     name="gbt15657",  # 源标识
     version="2021",  # 国标发布年份
     subdir="gbt15657",  # 存放子目录 data/raw/gbt15657/
+    license_class="attribution_required",
+    license_note="GB/T 15657-2021 public national standard taxonomy.",
     files=(
         FileSpec(
             # 原址 cacm.org.cn/wp-content/uploads/2022/03/ 已 404，
@@ -134,3 +168,15 @@ GBT_15657 = SourceSpec(
 
 # 全部数据源元组：download_all 入参（顺序即下载顺序）
 ALL_SOURCES: tuple[SourceSpec, ...] = (_SYM_MAP, BATMAN_TCM, NMM_DATA, OPENKG_174, GBT_15657)
+
+
+def filter_sources_by_profile(
+    sources: tuple[SourceSpec, ...] = ALL_SOURCES,
+    profile: DataProfile = "research",
+) -> tuple[SourceSpec, ...]:
+    """按发布 profile 过滤数据源：commercial 仅放行可商用/署名可用源，排除 CC BY-NC。"""
+    if profile == "research":
+        return sources
+    return tuple(
+        s for s in sources if s.license_class in ("commercial_safe", "attribution_required")
+    )

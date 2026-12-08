@@ -28,12 +28,15 @@ from tcm_kg.ontology import (  # 被测对象：全部关系模型与注册表
     HasEffect,
     HasSymptom,
     IndicatesMethod,
+    InteractionSeverity,
+    InteractsWith,
     Manifests,
     NodeRef,
     PregnancyContra,
     ProcessedFrom,
     Provenance,
     Restrains,
+    SupportedBy,
     SynergisticWith,
     TreatsDisease,
     TreatsPattern,
@@ -346,10 +349,31 @@ def test_aliased_in_valid(prov: Provenance) -> None:
     )
 
 
+def test_interacts_with_and_supported_by_v1(prov: Provenance) -> None:
+    """v1.0 新增关系：Herb→DrugWM 中西药相互作用 & 实体→Passage 原文溯源。"""
+    inter = InteractsWith(
+        start=HERB("丹参"),
+        end=_ref(EntityType.DRUG_WM, "华法林"),
+        severity=InteractionSeverity.MAJOR,
+        mechanism="抑制 CYP2C9 并增强抗凝作用",
+        clinical_action="避免联用或密切监测 INR",
+        provenance=prov,
+    )
+    assert inter.severity.is_high_risk is True
+    sup = SupportedBy(
+        start=FORMULA("四逆汤"),
+        end=_ref(EntityType.PASSAGE, "passage:shl:sinitang"),
+        provenance=prov,
+    )
+    assert sup.RELATION_TYPE == "SUPPORTED_BY"
+
+
 def test_registry_counts_match_design_doc() -> None:
-    """文档 §3 共 20 行：19 个有效关系类（CORRESPONDS_TO 两行共享边类型）+ 1 个弃用。"""
-    assert len(RELATION_MODELS) == 19  # 关系模型类共 19 个
-    assert len(ACTIVE_RELATION_TYPES) == 18  # 有效边类型 18 种（对应病/症共享 CORRESPONDS_TO）
-    assert "CORRESPONDS_TO" in ACTIVE_RELATION_TYPES  # 共享类型在册
-    assert frozenset({"HAS_INGREDIENT_ROLE"}) == DEPRECATED_RELATION_TYPES  # 唯一弃用项
-    assert not (ACTIVE_RELATION_TYPES & DEPRECATED_RELATION_TYPES)  # 有效/弃用无交集
+    """Ontology v1.0：21 个有效关系类（20 种边类型，含 INTERACTS_WITH/SUPPORTED_BY）+ 1 个弃用。"""
+    assert len(RELATION_MODELS) == 21
+    assert len(ACTIVE_RELATION_TYPES) == 20
+    assert "CORRESPONDS_TO" in ACTIVE_RELATION_TYPES
+    assert "INTERACTS_WITH" in ACTIVE_RELATION_TYPES
+    assert "SUPPORTED_BY" in ACTIVE_RELATION_TYPES
+    assert frozenset({"HAS_INGREDIENT_ROLE"}) == DEPRECATED_RELATION_TYPES
+    assert not (ACTIVE_RELATION_TYPES & DEPRECATED_RELATION_TYPES)

@@ -38,12 +38,16 @@ from collections.abc import Callable  # client_factory 参数类型注解
 from dataclasses import dataclass, field  # FileSpec/SourceSpec 数据类定义
 from datetime import UTC, datetime  # downloaded_at 时间戳（UTC）
 from pathlib import Path  # 文件/目录路径处理
+from typing import Literal
 
 import httpx  # HTTP 流式下载客户端
 
 from tcm_kg.core.logging import get_logger  # 项目统一结构化日志
 
 logger = get_logger(__name__)  # 模块级 logger
+
+LicenseClass = Literal["commercial_safe", "attribution_required", "non_commercial_only"]
+DataProfile = Literal["commercial", "research"]
 
 _MANIFEST_NAME = "manifest.jsonl"  # manifest 文件名（raw_dir 下）
 _RETRY_TIMES = 3  # 下载失败重试次数（3 次足够覆盖瞬时网络故障）
@@ -66,12 +70,14 @@ class FileSpec:
 # 单个冷启动数据源规格（名称/版本/子目录/文件清单）
 @dataclass(frozen=True, kw_only=True)
 class SourceSpec:
-    """一个冷启动数据源。"""
+    """一个冷启动数据源（含商用许可分级，供 commercial/research 构建隔离）。"""
 
     name: str  # manifest 中的 source 标识，如 symmap
     version: str  # 数据源版本号（登记入 manifest）
     subdir: str  # data/raw/<subdir>/
     files: tuple[FileSpec, ...] = field(default=())  # 该源文件清单，默认为空
+    license_class: LicenseClass = "non_commercial_only"  # 许可分级（默认保守）
+    license_note: str = ""  # 协议/引用义务说明
 
 
 def _sha256(path: Path) -> str:

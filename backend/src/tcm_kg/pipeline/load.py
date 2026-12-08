@@ -37,7 +37,10 @@ from typing import Any  # envelope 字典通用值类型
 
 from tcm_kg.core.logging import get_logger  # 项目统一结构化日志
 from tcm_kg.graphdb.repo import Neo4jRepo  # Neo4j 入库仓库（MERGE 幂等写入）
-from tcm_kg.ontology import Toxicity  # 毒性枚举（L2 分级判定用）
+from tcm_kg.graphdb.sqlite_store import SQLiteGraphStore  # 零许可 SQLite 混合仓库
+from tcm_kg.ontology import Toxicity, TreatsPattern  # 毒性枚举 + 主治证候关系类型（防漂移）
+from tcm_kg.pipeline.download import DataProfile  # commercial / research 构建 profile
+from tcm_kg.pipeline.sources import is_source_allowed  # 数据源商用许可门禁
 
 logger = get_logger(__name__)  # 模块级 logger
 
@@ -396,8 +399,12 @@ def build_slice(
             )
     for formula, patterns in SEED_FORMULA_TREATS.items():  # 遍历方剂主治表
         for pattern in patterns:  # 遍历主治证候
-            # TREATS 边（Formula → Pattern）
-            _add_edge(_synth_relation("TREATS", "Formula", formula, "Pattern", pattern))
+            # TREATS_PATTERN 边（Formula → Pattern，严格对齐 ontology.TreatsPattern）
+            _add_edge(
+                _synth_relation(
+                    TreatsPattern.RELATION_TYPE, "Formula", formula, "Pattern", pattern
+                )
+            )
     for formula, herbs in SEED_FORMULA_COMPOSITIONS.items():  # 遍历组成兜底表
         for herb in herbs:  # 遍历组成药
             _add_edge(_synth_relation("COMPOSED_OF", "Formula", formula, "Herb", herb))  # 组成边
@@ -472,6 +479,9 @@ def l1_strict_names(toxic: dict[str, dict[str, str]]) -> set[str]:
         # 生品开头或无炮制形态管理品种 → 入严格名单
         if name.startswith("生") or not (row.get("processed_variants") or "").strip():
             strict.add(name)  # 入严格名单（出现即整方排除）
+        # 管理品种原始生品（如 川乌/半夏/附子）的显式"生XX"名必入严格 L1 名单
+        if row.get("is_raw") == "true" and not name.startswith("生"):
+            strict.add(f"生{name}")
     return strict  # 返回严格 L1 名单
 
 
@@ -562,7 +572,9 @@ def apply_safety(
 
 
 # 垂直切片全流程：精选 → 安全过滤 → 入库 → 统计（100 条跑通全链路）
-def load_100(parsed_dir: Path, repo: Neo4jRepo, exclusion_report: Path) -> dict[str, Any]:
+def load_100(
+    parsed_dir: Path, repo: Neo4jRepo | SQLiteGraphStore, exclusion_report: Path
+) -> dict[str, Any]:
     """垂直切片全流程：精选 → 安全过滤 → 入库 → 统计。"""
     envelopes, slice_counts = build_slice(parsed_dir)  # 精选垂直切片（三遍扫描）
     safe_envelopes, stats, exclusion_rows = apply_safety(envelopes)  # L1 过滤 + L2 分级
@@ -586,4 +598,333 @@ def load_100(parsed_dir: Path, repo: Neo4jRepo, exclusion_report: Path) -> dict[
         "graph_labels": stats.entities,  # 图中实体分布
         "graph_rels": stats.relations,  # 图中关系分布
         "loaded": load_stats,  # 入库写入统计
+    }
+
+
+# ---------- 全量加载 + 对齐回流 + 许可门禁 + D1/D2 质量审计 ----------
+
+
+@dataclass
+class AuditReport:
+    """D1/D2 入库前质量与安全审计门禁报告。"""
+
+    passed: bool
+    l1_violations: list[str] = field(default_factory=list)
+    safety_mismatches: list[str] = field(default_factory=list)
+    dangling_edges: int = 0
+    license_violations: list[str] = field(default_factory=list)
+    entity_count: int = 0
+    relation_count: int = 0
+
+
+def load_alignment_map(aligned_dir: Path | None) -> dict[tuple[str, str], str]:
+    """读取 merge_candidates.jsonl + 人工裁决 review_decisions.csv → {(label, alias): canon}。"""
+    if aligned_dir is None or not aligned_dir.is_dir():
+        return {}
+    mapping: dict[tuple[str, str], str] = {}
+    merge_path = aligned_dir / "merge_candidates.jsonl"
+    if merge_path.exists():
+        with merge_path.open(encoding="utf-8") as fh:
+            for line in fh:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if row.get("verdict") != "same":
+                    continue
+                label = str(row["label"])
+                a, b = str(row["a"]), str(row["b"])
+                p_a = _SOURCE_PRIORITY.get(str(row.get("a_source", "")), 5)
+                p_b = _SOURCE_PRIORITY.get(str(row.get("b_source", "")), 5)
+                canonical, alias = (a, b) if p_a <= p_b else (b, a)
+                if alias != canonical:
+                    mapping[(label, alias)] = canonical
+
+    # 人工裁决覆盖（review_decisions.csv：label,a,b,verdict,canonical）
+    human_path = aligned_dir / "review_decisions.csv"
+    if human_path.exists():
+        with human_path.open(encoding="utf-8-sig", newline="") as fh:
+            for row in csv.DictReader(fh):
+                label = (row.get("label") or "").strip()
+                a = (row.get("a") or "").strip()
+                b = (row.get("b") or "").strip()
+                verdict = (row.get("verdict") or "").strip().lower()
+                if not (label and a and b):
+                    continue
+                if verdict == "same":
+                    canon = (row.get("canonical") or a).strip()
+                    other = b if canon == a else a
+                    if other != canon:
+                        mapping[(label, other)] = canon
+                else:
+                    mapping.pop((label, a), None)
+                    mapping.pop((label, b), None)
+    return mapping
+
+
+def _resolve_canonical(
+    label: str, name: str, alignment_map: dict[tuple[str, str], str]
+) -> str:
+    """跟随对齐映射解析规范名（带环路保护）。"""
+    seen: set[str] = {name}
+    current = name
+    while (label, current) in alignment_map:
+        nxt = alignment_map[(label, current)]
+        if nxt in seen:
+            break
+        seen.add(nxt)
+        current = nxt
+    return current
+
+
+def build_full_dataset(
+    parsed_dir: Path,
+    *,
+    extracted_dir: Path | None = None,
+    aligned_dir: Path | None = None,
+    profile: DataProfile = "research",
+    include_batman_compositions: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """全量生产数据集构建：多源融合 + 商用许可过滤 + 对齐归并 + 种子补全。"""
+    alignment_map = load_alignment_map(aligned_dir)
+    input_dirs = [parsed_dir]
+    if extracted_dir is not None and extracted_dir.is_dir():
+        input_dirs.append(extracted_dir)
+
+    entities: dict[tuple[str, str], dict[str, Any]] = {}
+    edges: list[dict[str, Any]] = []
+    seen_edges: set[tuple[str, str, str, str, str]] = set()
+    skipped_license = 0
+
+    def _reg(env: dict[str, Any]) -> None:
+        label = str(env["label"])
+        rec = dict(env["record"])
+        raw_name = str(rec["name"])
+        canon = _resolve_canonical(label, raw_name, alignment_map)
+        if canon != raw_name:
+            aliases = list(rec.get("aliases") or [])
+            if raw_name not in aliases:
+                aliases.append(raw_name)
+            rec["name"] = canon
+            rec["aliases"] = aliases
+            env = {**env, "record": rec}
+        key = (label, canon)
+        bucket: dict[str, dict[str, Any]] = {}
+        if key in entities:
+            bucket[canon] = entities[key]
+        _register_entity(bucket, env)
+        entities[key] = bucket[canon]
+
+    def _add_edge(env: dict[str, Any]) -> None:
+        rec = dict(env["record"])
+        start = dict(rec["start"])
+        end = dict(rec["end"])
+        start["name"] = _resolve_canonical(str(start["label"]), str(start["name"]), alignment_map)
+        end["name"] = _resolve_canonical(str(end["label"]), str(end["name"]), alignment_map)
+        rec["start"], rec["end"] = start, end
+        key = (
+            str(start["label"]),
+            str(start["name"]),
+            str(env["type"]),
+            str(end["label"]),
+            str(end["name"]),
+        )
+        if key not in seen_edges:
+            seen_edges.add(key)
+            edges.append({**env, "record": rec})
+
+    for directory in input_dirs:
+        for env in _iter_parsed(directory):
+            src_id = str(env["record"].get("provenance", {}).get("source_id", ""))
+            if src_id and not is_source_allowed(src_id, profile):
+                skipped_license += 1
+                continue
+            if env["kind"] == "entity":
+                _reg(env)
+            elif env["kind"] == "relation":
+                if (
+                    not include_batman_compositions
+                    and env.get("type") == "COMPOSED_OF"
+                    and src_id == "src-batman"
+                ):
+                    continue
+                _add_edge(env)
+
+    # 补齐证候主次症与核心经典方剂主治（curator 商用安全源）
+    for pattern, pairs in SEED_PATTERN_SYMPTOMS.items():
+        entities.setdefault(("Pattern", pattern), _synth_entity("Pattern", pattern))
+        for symptom, is_primary in pairs:
+            entities.setdefault(("SymptomTCM", symptom), _synth_entity("SymptomTCM", symptom))
+            _add_edge(
+                _synth_relation(
+                    "HAS_SYMPTOM",
+                    "Pattern",
+                    pattern,
+                    "SymptomTCM",
+                    symptom,
+                    {"is_primary": is_primary},
+                )
+            )
+    for formula, patterns in SEED_FORMULA_TREATS.items():
+        if ("Formula", formula) in entities:
+            for pattern in patterns:
+                entities.setdefault(("Pattern", pattern), _synth_entity("Pattern", pattern))
+                _add_edge(
+                    _synth_relation(
+                        TreatsPattern.RELATION_TYPE, "Formula", formula, "Pattern", pattern
+                    )
+                )
+
+    valid_edges = [
+        e
+        for e in edges
+        if (str(e["record"]["start"]["label"]), str(e["record"]["start"]["name"])) in entities
+        and (str(e["record"]["end"]["label"]), str(e["record"]["end"]["name"])) in entities
+    ]
+    entity_list = list(entities.values())
+    counts = {
+        "entities": len(entity_list),
+        "relations": len(valid_edges),
+        "skipped_non_commercial": skipped_license,
+        "alignment_rules": len(alignment_map),
+    }
+    return entity_list + valid_edges, counts
+
+
+def audit_envelopes(
+    envelopes: list[dict[str, Any]],
+    *,
+    curated_dir: Path | None = None,
+    profile: DataProfile = "research",
+) -> AuditReport:
+    """D1/D2 入库门禁：校验 L1 零泄露、L2 一致性、悬挂边与商用许可合规。"""
+    curated = curated_dir or CURATED_DIR.resolve()
+    toxic = load_toxic_exclusion(curated)
+    strict_l1 = l1_strict_names(toxic)
+
+    entity_keys: set[tuple[str, str]] = set()
+    herb_toxicity: dict[str, str] = {
+        name: row["toxicity_grade"] for name, row in toxic.items() if row.get("toxicity_grade")
+    }
+    formula_safety: dict[str, str] = {}
+    formula_herbs: dict[str, list[str]] = {}
+    license_violations: list[str] = []
+    dangling = 0
+    entity_count = 0
+    relation_count = 0
+
+    for env in envelopes:
+        src_id = str(env["record"].get("provenance", {}).get("source_id", ""))
+        if src_id and not is_source_allowed(src_id, profile):
+            license_violations.append(f"{src_id}:{env['record'].get('name', env.get('type'))}")
+        if env["kind"] == "entity":
+            entity_count += 1
+            label = str(env["label"])
+            name = str(env["record"]["name"])
+            entity_keys.add((label, name))
+            if label == "Herb" and env["record"].get("toxicity"):
+                herb_toxicity.setdefault(name, str(env["record"]["toxicity"]))
+            if label == "Formula":
+                formula_safety[name] = str(env["record"].get("safety_level") or "")
+        elif env["kind"] == "relation":
+            relation_count += 1
+
+    l1_violations: list[str] = []
+    for env in envelopes:
+        if env["kind"] != "relation":
+            continue
+        start = env["record"]["start"]
+        end = env["record"]["end"]
+        if (str(start["label"]), str(start["name"])) not in entity_keys or (
+            str(end["label"]),
+            str(end["name"]),
+        ) not in entity_keys:
+            dangling += 1
+        if env.get("type") == "COMPOSED_OF":
+            formula_name = str(start["name"])
+            herb_name = str(end["name"])
+            formula_herbs.setdefault(formula_name, []).append(herb_name)
+            if herb_name in strict_l1:
+                l1_violations.append(f"{formula_name}->{herb_name}")
+
+    safety_mismatches: list[str] = []
+    for formula_name, herbs in formula_herbs.items():
+        has_toxic = any(
+            herb_toxicity.get(h) in (Toxicity.TOXIC.value, Toxicity.HIGHLY_TOXIC.value)
+            for h in herbs
+        )
+        if has_toxic and formula_safety.get(formula_name) != "caution":
+            safety_mismatches.append(formula_name)
+
+    passed = (
+        not l1_violations
+        and not safety_mismatches
+        and not license_violations
+        and dangling == 0
+    )
+    return AuditReport(
+        passed=passed,
+        l1_violations=l1_violations,
+        safety_mismatches=safety_mismatches,
+        dangling_edges=dangling,
+        license_violations=license_violations,
+        entity_count=entity_count,
+        relation_count=relation_count,
+    )
+
+
+def load_full(
+    parsed_dir: Path,
+    repo: Neo4jRepo | SQLiteGraphStore,
+    exclusion_report: Path,
+    *,
+    extracted_dir: Path | None = None,
+    aligned_dir: Path | None = None,
+    curated_dir: Path | None = None,
+    profile: DataProfile = "research",
+    dataset_version: str = "1.0.0",
+) -> dict[str, Any]:
+    """全量版本化入库：构建 → L1/L2 安全过滤 → D1/D2 门禁审计 → UNWIND 入库 → 发布记录。"""
+    envelopes, build_counts = build_full_dataset(
+        parsed_dir,
+        extracted_dir=extracted_dir,
+        aligned_dir=aligned_dir,
+        profile=profile,
+    )
+    safe_envelopes, stats, exclusion_rows = apply_safety(envelopes, curated_dir=curated_dir)
+    audit = audit_envelopes(safe_envelopes, curated_dir=curated_dir, profile=profile)
+    if not audit.passed:
+        raise ValueError(
+            "入库质量/安全门禁未通过："
+            f"l1={len(audit.l1_violations)}, safety={len(audit.safety_mismatches)}, "
+            f"license={len(audit.license_violations)}, dangling={audit.dangling_edges}"
+        )
+
+    load_stats = repo.load_envelopes(
+        safe_envelopes,
+        dataset_version=dataset_version,
+        profile=profile,
+    )
+    stats.entities = repo.counts_by_label()
+    stats.relations = repo.counts_by_rel()
+
+    exclusion_report.parent.mkdir(parents=True, exist_ok=True)
+    with exclusion_report.open("w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=["formula", "toxic_herbs", "reason"])
+        writer.writeheader()
+        writer.writerows(exclusion_rows)
+
+    return {
+        "profile": profile,
+        "dataset_version": dataset_version,
+        "build": build_counts,
+        "audit": {
+            "passed": audit.passed,
+            "entities": audit.entity_count,
+            "relations": audit.relation_count,
+        },
+        "l1_excluded": stats.l1_excluded_formulas,
+        "l2_caution": stats.l2_caution_formulas,
+        "graph_labels": stats.entities,
+        "graph_rels": stats.relations,
+        "loaded": load_stats,
     }

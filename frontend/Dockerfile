@@ -1,14 +1,9 @@
 # ===================================================================
 # 文件：frontend/Dockerfile（前端容器构建脚本）
-# 用途：把单文件前端（index.html）打进轻量 nginx 镜像，随 docker compose 一起部署
-# 产物：nginx 容器，80 端口，静态页面 + /api 反向代理到后端
+# 用途：将模块化临床工作台（HTML/CSS/ES Modules）打入轻量 nginx 镜像，内网零 CDN 依赖
 # ===================================================================
 
-# 基础镜像：官方 nginx 1.27（alpine 版，体积仅约 20MB）
 FROM nginx:1.27-alpine
-# 覆盖默认站点配置：注入 /api 反代规则
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-# 把单文件前端放进 nginx 默认静态目录
-COPY index.html /usr/share/nginx/html/index.html
-# 声明容器监听 80 端口（compose 端口映射以此为准）
+COPY index.html styles.css api.js app.js /usr/share/nginx/html/
 EXPOSE 80

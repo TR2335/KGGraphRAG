@@ -14,28 +14,40 @@ from tcm_kg.cli import app  # 被测对象：Typer 应用（全部子命令注�
 
 runner = CliRunner()  # 全局共享一个运行器（无状态，可复用）
 
-# 全部 8 个子命令清单：数据管道 6 步 + 交互 2 入口
-_ALL_COMMANDS = ["download", "parse", "extract", "align", "load", "reindex", "chat", "serve"]
+# 全部 10 个子命令清单：数据管道 6 步 + 交互/服务 2 入口 + 评测/MCP 2 入口
+_ALL_COMMANDS = [
+    "download",
+    "parse",
+    "extract",
+    "align",
+    "load",
+    "reindex",
+    "chat",
+    "serve",
+    "eval",
+    "mcp",
+]
 
 
 def test_help_lists_all_subcommands() -> None:
-    """根 --help：8 个子命令一个不少（防止误删命令没被发现）。"""
-    result = runner.invoke(app, ["--help"])  # 执行 tcm --help
-    assert result.exit_code == 0  # 正常退出
-    for command in _ALL_COMMANDS:  # 逐个检查
-        assert command in result.output  # 帮助文本必须提到每个子命令名
+    """根 --help：10 个子命令一个不少（防止误删命令没被发现）。"""
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    for command in _ALL_COMMANDS:
+        assert command in result.output
 
 
 def test_each_subcommand_has_help() -> None:
     """每个子命令的 --help：退出码 0 且输出非空（帮助文档不缺位）。"""
-    for command in _ALL_COMMANDS:  # 逐个子命令
-        result = runner.invoke(app, [command, "--help"])  # 执行 tcm <cmd> --help
-        assert result.exit_code == 0, f"{command} --help 失败"  # 失败时报出具体是哪个命令
-        assert result.output.strip()  # 帮助文本非空
+    for command in _ALL_COMMANDS:
+        result = runner.invoke(app, [command, "--help"])
+        assert result.exit_code == 0, f"{command} --help 失败"
+        assert result.output.strip()
 
 
-def test_stub_command_signals_not_implemented() -> None:
-    """除 reindex 外全部已实现；reindex 仍是占位 stub。"""
-    result = runner.invoke(app, ["reindex"])  # 执行 tcm reindex（向量重建索引）
-    assert result.exit_code == 1  # 非零退出码：明确告知"不可用"
-    assert "尚未实现" in result.output  # 提示文案必须含"尚未实现"（而不是静默失败或报错栈）
+def test_offline_eval_cli_gate_passes() -> None:
+    """tcm eval --offline 在无 Neo4j 环境下跑通安全门禁并返回 0。"""
+    result = runner.invoke(app, ["eval", "--offline", "--min-pass-rate", "0.9"])
+    assert result.exit_code == 0, result.output
+    assert "评测门禁通过" in result.output
+    assert "毒药剂量泄露：0" in result.output

@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterable  # 可调用/可迭代抽象类�
 from typing import Any, Protocol  # Any 任意类型；Protocol 结构化接口
 
 from tcm_kg.api.contracts import Evidence  # 统一证据契约对象（在线层核心 DTO）
+from tcm_kg.retrieval.reranker import Reranker  # 可选精排器协议
 
 
 # 检索器协议：任何实现 search(query, limit) → [Evidence] 的对象皆可接入
@@ -58,29 +59,37 @@ def reciprocal_rank_fusion(
 
 
 class HybridRetriever:
-    """全文、向量和图扩展三路召回的 RRF 编排器。"""
+    """全文、向量、图扩展与原文片段多路召回的 RRF + 精排编排器。"""
 
-    # 三路召回以可调用对象注入（函数/闭包均可），便于独立替换与测试打桩
     def __init__(
         self,
         lexical: Callable[[str, int], list[Evidence]],  # 词法召回（全文检索）
         vector: Callable[[str, int], list[Evidence]],  # 向量召回（语义相似）
         graph: Callable[[str, int], list[Evidence]],  # 图召回（邻居扩展）
+        *,
+        passages: Callable[[str, int], list[Evidence]] | None = None,  # 权威原文片段召回
+        reranker: Reranker | None = None,  # 可选精排器（HybridReranker / BgeReranker）
     ) -> None:
-        self._lexical = lexical  # 保存词法召回 callable
-        self._vector = vector  # 保存向量召回 callable
-        self._graph = graph  # 保存图召回 callable
+        self._lexical = lexical
+        self._vector = vector
+        self._graph = graph
+        self._passages = passages
+        self._reranker = reranker
 
     def search(self, query: str, *, limit: int = 10) -> list[Evidence]:
-        # limit 夹紧到 [1, 100]：防 0/负数导致空结果、防超大值拖垮召回
         safe_limit = max(1, min(limit, 100))
-        # 三路各自独立召回（同 limit），再交给 RRF 融合排序
-        rankings = (
-            self._lexical(query, safe_limit),  # 路一：词法召回
-            self._vector(query, safe_limit),  # 路二：向量召回
-            self._graph(query, safe_limit),  # 路三：图召回
-        )
-        return reciprocal_rank_fusion(rankings, limit=safe_limit)  # RRF 融合排序
+        pool_limit = min(100, safe_limit * 2) if self._reranker is not None else safe_limit
+        rankings: list[list[Evidence]] = [
+            self._lexical(query, pool_limit),
+            self._vector(query, pool_limit),
+            self._graph(query, pool_limit),
+        ]
+        if self._passages is not None:
+            rankings.append(self._passages(query, pool_limit))
+        fused = reciprocal_rank_fusion(rankings, limit=pool_limit)
+        if self._reranker is not None:
+            return self._reranker.rerank(query, fused, top_k=safe_limit)
+        return fused[:safe_limit]
 
 
 def rows_to_evidence(rows: Iterable[dict[str, Any]]) -> list[Evidence]:

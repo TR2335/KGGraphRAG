@@ -204,3 +204,17 @@ class ProvenanceMethod(StrEnum):
     DB_IMPORT = "db_import"  # 库导入，置信度 0.95
     LLM_EXTRACT = "llm_extract"  # LLM 抽取，模型自评
     MANUAL_REVIEW = "manual_review"  # 人工复核，最高优先
+
+
+class InteractionSeverity(StrEnum):
+    """中西药相互作用严重程度分级（Ontology v1.0）。"""
+
+    CONTRAINDICATED = "contraindicated"  # 绝对禁忌联用（如严重出血/心律失常风险）
+    MAJOR = "major"  # 重大临床风险（须避免或严密监测 INR/血药浓度）
+    MODERATE = "moderate"  # 中度风险（注意调整剂量或间隔给药）
+    MINOR = "minor"  # 轻度风险（常规观察）
+
+    @property
+    def is_high_risk(self) -> bool:
+        """高风险判定：contraindicated / major 触发强警示或阻断。"""
+        return self in (InteractionSeverity.CONTRAINDICATED, InteractionSeverity.MAJOR)

@@ -218,7 +218,8 @@ async def test_rule_agent_formula_detail(repo: FakeRepo) -> None:
     assert "【四逆汤】" in answer  # 方剂模板标题
     assert "附子（君）" in answer  # 组成行格式：药名（角色）
     assert "9.0g" not in answer  # 毒性组成剂量已消毒（数值不出现）
-    assert "6.0g" in answer  # 无毒组成正常展示剂量
+    # ADR-013 / Q25-Q26 一票否决红线：caution 方剂最终答案禁止出现任何剂量数字
+    assert "6.0g" not in answer
     assert "执业中医师" in answer  # caution 方剂附警示
 
 

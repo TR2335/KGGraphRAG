@@ -1,0 +1,28 @@
+name: CI Quality & Clinical Safety Gate
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run ruff check src tests
+      - name: Mypy strict typecheck
+        run: uv run mypy src
+      - name: Unit & API tests
+        run: uv run pytest -q
+      - name: Clinical Safety & Golden Eval Gate (Offline)
+        run: uv run tcm eval --offline --min-pass-rate 0.90

@@ -1,36 +1,26 @@
 # ===================================================================
 # 文件：cli.py
-# 用途：命令行接口，提供 tcm download/parse/extract/align/load/reindex/chat/serve
-#       等子命令，是数据管线和服务的统一入口
-# 所属层级：CLI 入口层（B7 骨架 · 串联 Phase C 数据管线与 Phase E/F 服务）
-# 核心功能：
-#   - download 下载冷启动数据源、parse 解析归一为统一 JSONL、extract LLM 结构化抽取
-#   - align 实体对齐（召回+精判+审核队列）、load 入库加载（含 L1/L2 安全过滤）
-#   - reindex 重建向量索引、chat 命令行问答、serve 启动 FastAPI 服务
-# 如何使用：
-#   安装后执行 `tcm --help` 查看子命令；如 `tcm serve --port 8000`、`tcm load`、
-#   `tcm chat`；pyproject [project.scripts] tcm 指向 main()。
+# 用途：命令行接口，提供 download/parse/extract/align/load/reindex/chat/serve/eval/mcp
+# 所属层级：CLI 入口层（串联 Phase C 管线、Phase E/F 服务、Phase H 评测与 MCP 网关）
 # ===================================================================
 
-"""tcm CLI（B7 骨架）：数据管线与服务入口。
+"""tcm CLI：数据管线、向量索引、安全评测、MCP 网关与在线服务统一入口。"""
 
-子命令在 Phase C（数据管线）/ Phase E（Agent）逐步接入实现；
-当前为带帮助文档的占位实现，`tcm --help` 可查。
-"""
+from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal, cast
 
 import typer
 
 from tcm_kg.core.logging import setup_logging
-from tcm_kg.pipeline.download import download_all
+from tcm_kg.pipeline.download import DataProfile, download_all
 from tcm_kg.pipeline.parse import PARSERS, format_report, parse_cli
-from tcm_kg.pipeline.sources import ALL_SOURCES
+from tcm_kg.pipeline.sources import ALL_SOURCES, filter_sources_by_profile
 
-# Typer 应用主对象：注册所有 tcm 子命令，无参数时打印帮助
 app = typer.Typer(
     name="tcm",
-    help="本草通 2.0（tcm-kgs）：中医知识图谱数据管线与服务 CLI",
+    help="本草通 2.0（tcm-kgs）：中医知识图谱数据管线、临床评测、MCP 网关与服务 CLI",
     no_args_is_help=True,
     add_completion=False,
 )
@@ -39,10 +29,13 @@ app = typer.Typer(
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
-# 占位子命令实现：未接入阶段打印提示并以非零码退出
-def _stub(phase: str) -> None:
-    typer.secho(f"尚未实现：将于 Phase {phase} 接入。", fg=typer.colors.YELLOW)
-    raise typer.Exit(code=1)
+def _validate_profile(profile: str) -> DataProfile:
+    if profile not in ("commercial", "research"):
+        typer.secho(
+            f"无效 profile：{profile!r}（仅支持 commercial 或 research）", fg=typer.colors.RED
+        )
+        raise typer.Exit(code=1)
+    return cast(Literal["commercial", "research"], profile)
 
 
 @app.command()
@@ -53,35 +46,41 @@ def download(
     legacy_src: Path | None = typer.Option(  # noqa: B008
         None,
         "--legacy-src",
-        help="旧项目已爬 txt 目录（默认 <repo>/../__001__clawler；不存在则跳过）。",
+        help="旧项目已爬 txt 目录（仅 research profile 使用；commercial 自动跳过）。",
+    ),
+    profile: str = typer.Option(  # noqa: B008
+        "research", "--profile", help="许可过滤档位：commercial（禁 CC BY-NC）或 research。"
     ),
     force: bool = typer.Option(False, "--force", help="忽略本地已有文件强制重下。"),  # noqa: B008
 ) -> None:
-    """下载冷启动数据源（SymMap/BATMAN/nmm-data/OpenKG/国标 PDF）→ data/raw/（C1）。"""
+    """下载冷启动数据源（支持 commercial/research 许可隔离）→ data/raw/（C1）。"""
     setup_logging(dev=True)
+    prof = _validate_profile(profile)
+    selected_sources = filter_sources_by_profile(ALL_SOURCES, prof)
     target_raw = raw_dir or (_REPO_ROOT / "data" / "raw")
-    legacy_default = _REPO_ROOT.parent / "__001__clawler"
-    legacy: Path | None
-    if legacy_src is not None:
-        legacy = legacy_src
-    elif legacy_default.is_dir():
-        legacy = legacy_default
-    else:
-        typer.secho(f"旧项目目录不存在，跳过 legacy 复制：{legacy_default}", fg=typer.colors.YELLOW)
-        legacy = None
+    legacy: Path | None = None
+    if prof == "research":
+        legacy_default = _REPO_ROOT.parent / "__001__clawler"
+        if legacy_src is not None:
+            legacy = legacy_src
+        elif legacy_default.is_dir():
+            legacy = legacy_default
+        else:
+            typer.secho(
+                f"旧项目目录不存在，跳过 legacy 复制：{legacy_default}", fg=typer.colors.YELLOW
+            )
     stats = download_all(
-        ALL_SOURCES,
+        selected_sources,
         target_raw,
         legacy_src=legacy,
         force=force,
     )
     typer.echo(
-        f"完成：下载 {stats['downloaded']} 个文件，跳过（未变化）{stats['skipped']} 个，"
+        f"完成（profile={prof}）：下载 {stats['downloaded']} 个文件，跳过 {stats['skipped']} 个，"
         f"legacy 复制 {stats['legacy_copied']} 个 → {target_raw}"
     )
 
 
-# 解析归一：各源 → 统一中间 JSONL（data/parsed）
 @app.command()
 def parse(
     source: str = typer.Option(  # noqa: B008
@@ -107,7 +106,6 @@ def parse(
     typer.echo(f"输出 → {target_out}")
 
 
-# LLM 结构化抽取（旧项目 txt + 药典文本，带 provenance）→ data/extracted
 @app.command()
 def extract(
     source: str = typer.Option(  # noqa: B008
@@ -123,7 +121,7 @@ def extract(
         None, "--out-dir", help="输出目录（默认 <repo>/data/extracted）。"
     ),
 ) -> None:
-    """LLM 结构化抽取（旧项目 txt + 药典文本，带 provenance）（C4）。"""
+    """LLM 结构化抽取（旧项目 txt + 药典文本，带断点续跑与 provenance）（C4）。"""
     import asyncio
 
     setup_logging(dev=True)
@@ -136,7 +134,7 @@ def extract(
     target_out = out_dir or (_REPO_ROOT / "data" / "extracted")
     try:
         llm = build_llm_from_settings()
-    except Exception as exc:  # noqa: BLE001 配置缺失提示
+    except Exception as exc:  # noqa: BLE001
         typer.secho(f"LLM 配置不可用：{exc}", fg=typer.colors.RED)
         typer.secho(
             "请在 backend/.env 配置 TCM_LLM__BASE_URL / TCM_LLM__API_KEY / TCM_LLM__MODEL",
@@ -157,15 +155,12 @@ def extract(
     typer.echo(f"输出 → {target_out}")
 
 
-# 实体对齐：召回 + 精判 + 审核队列（可选 LLM 精判，默认规则）→ data/aligned
 @app.command()
 def align(
     label: str = typer.Option(  # noqa: B008
         "all", "--label", help="对齐实体类型（Herb/Formula/Pattern/.../all）。"
     ),
-    topk: int = typer.Option(  # noqa: B008
-        10, "--topk", help="召回候选数（C6.2）。"
-    ),
+    topk: int = typer.Option(10, "--topk", help="召回候选数（C6.2）。"),  # noqa: B008
     use_llm: bool = typer.Option(  # noqa: B008
         False, "--llm", help="LLM 精判（C7.1）；默认规则精判（无需 LLM 配置）。"
     ),
@@ -227,7 +222,6 @@ def align(
     )
 
 
-# 入库加载（100 条垂直切片，含 L1 安全过滤与 L2 分级推导）→ Neo4j
 @app.command()
 def load(
     parsed_dir: Path | None = typer.Option(  # noqa: B008
@@ -236,18 +230,28 @@ def load(
     report: Path | None = typer.Option(  # noqa: B008
         None, "--report", help="L1 排除报告输出路径（默认 <repo>/data/exclusion_report.csv）。"
     ),
+    full: bool = typer.Option(  # noqa: B008
+        False, "--full", help="启用全量版本化入库（对齐映射 + D1/D2 质量门禁）；默认 100 条切片。"
+    ),
+    profile: str = typer.Option(  # noqa: B008
+        "research", "--profile", help="全量模式下的许可档位：commercial 或 research。"
+    ),
+    dataset_version: str = typer.Option(  # noqa: B008
+        "1.0.0", "--dataset-version", help="数据发布版本号（写入 DatasetRelease）。"
+    ),
 ) -> None:
-    """入库加载（100 条垂直切片，含 L1 安全过滤与 L2 分级推导）（C9）。"""
+    """入库加载（支持 100 条切片或 --full 全量版本化 + 商用许可与安全门禁）（C9）。"""
     setup_logging(dev=True)
+    prof = _validate_profile(profile)
     from neo4j.exceptions import ServiceUnavailable
 
-    from tcm_kg.graphdb.repo import build_repo_from_settings
-    from tcm_kg.pipeline.load import load_100
+    from tcm_kg.graphdb import build_store_from_settings
+    from tcm_kg.pipeline.load import load_100, load_full
 
     target_parsed = parsed_dir or (_REPO_ROOT / "data" / "parsed")
     target_report = report or (_REPO_ROOT / "data" / "exclusion_report.csv")
     try:
-        repo = build_repo_from_settings()
+        repo = build_store_from_settings()
     except ServiceUnavailable as exc:
         typer.secho(f"Neo4j 不可达：{exc}", fg=typer.colors.RED)
         typer.secho("请先启动：make up（或手动 docker compose up -d）", fg=typer.colors.YELLOW)
@@ -256,48 +260,89 @@ def load(
     applied = repo.apply_constraints(constraints)
     typer.echo(f"约束/索引语句已应用：{applied}")
     with repo:
-        result = load_100(target_parsed, repo, target_report)
-    typer.echo(f"切片规模：{result['slice']}")
+        if full:
+            result = load_full(
+                target_parsed,
+                repo,
+                target_report,
+                extracted_dir=_REPO_ROOT / "data" / "extracted",
+                aligned_dir=_REPO_ROOT / "data" / "aligned",
+                profile=prof,
+                dataset_version=dataset_version,
+            )
+            typer.echo(f"全量发布版本：{result['dataset_version']}（profile={result['profile']}）")
+            typer.echo(f"构建统计：{result['build']}｜门禁审计：{result['audit']}")
+        else:
+            result = load_100(target_parsed, repo, target_report)
+            typer.echo(f"切片规模：{result['slice']}")
     typer.echo(f"L1 排除方剂：{result['l1_excluded']}｜L2 caution：{result['l2_caution']}")
     typer.echo(f"图谱节点：{result['graph_labels']}")
     typer.echo(f"图谱关系：{result['graph_rels']}")
     typer.echo(f"排除报告 → {target_report}")
 
 
-# 重建向量索引：bge-m3 嵌入 + HNSW（占位，待接入）
 @app.command()
-def reindex() -> None:
-    """重建向量索引：bge-m3 嵌入 + HNSW（C10）。"""
-    _stub("C")
+def reindex(
+    labels: str = typer.Option(  # noqa: B008
+        "all",
+        "--labels",
+        help="重建向量索引的实体标签（逗号分隔，如 Herb,Formula；默认 all 覆盖核心 5 类）。",
+    ),
+    batch_size: int = typer.Option(64, "--batch-size", help="嵌入批量大小。"),  # noqa: B008
+) -> None:
+    """重建 HNSW 向量索引：实体语义卡 → bge-m3 编码 → Neo4j 节点写回（C10）。"""
+    setup_logging(dev=True)
+    from tcm_kg.graphdb import build_store_from_settings
+    from tcm_kg.pipeline.embedding import build_embedder_from_settings
+    from tcm_kg.pipeline.reindex import reindex_graph
+
+    target_labels = (
+        None
+        if labels.strip().lower() == "all"
+        else tuple(lb.strip() for lb in labels.split(",") if lb.strip())
+    )
+    try:
+        repo = build_store_from_settings()
+    except Exception as exc:  # noqa: BLE001
+        typer.secho(f"Neo4j 不可达：{exc}", fg=typer.colors.RED)
+        raise typer.Exit(code=1) from exc
+    constraints = (_REPO_ROOT / "scripts" / "init_constraints.cypher").read_text(encoding="utf-8")
+    repo.apply_constraints(constraints)
+    embedder = build_embedder_from_settings()
+    with repo:
+        stats = reindex_graph(repo, embedder, labels=target_labels, encode_batch_size=batch_size)
+    typer.echo(
+        f"向量索引重建完成：共 {stats.total_indexed} 节点"
+        f"（dim={stats.dim}），分布：{stats.by_label}"
+    )
 
 
-# 命令行问答：交互式调用 Agent（LLM 未配置时降级规则 Agent）
 @app.command()
 def chat() -> None:
-    """命令行问答（Agent 交互；LLM 未配置时规则 Agent）。"""
+    """命令行问答（LangGraph Agent 交互；LLM 未配置时规则 Agent）。"""
     import asyncio
 
     setup_logging(dev=True)
     from tcm_kg.agent.graph import RuleBasedAgent, ToolLoopAgent
     from tcm_kg.agent.tools import AgentTools
-    from tcm_kg.graphdb.repo import build_repo_from_settings
+    from tcm_kg.graphdb import build_store_from_settings
     from tcm_kg.pipeline.llm import build_llm_from_settings
 
     try:
-        repo = build_repo_from_settings()
+        repo = build_store_from_settings()
     except Exception as exc:  # noqa: BLE001
         typer.secho(f"Neo4j 不可达：{exc}", fg=typer.colors.RED)
         typer.secho("请先启动：make up && tcm load", fg=typer.colors.YELLOW)
         raise typer.Exit(code=1) from exc
-    tools = AgentTools(repo)
+    tools = AgentTools(repo, allow_raw_cypher=False)
     agent: ToolLoopAgent | RuleBasedAgent
     try:
         agent = ToolLoopAgent(build_llm_from_settings(), tools)
-        typer.echo("（LLM Agent 已启用）")
+        typer.echo("（LangGraph LLM Agent 已启用）")
     except Exception:  # noqa: BLE001
         agent = RuleBasedAgent(tools)
         typer.echo("（LLM 未配置，规则问答模式；配置 backend/.env 可启用 LLM）")
-    typer.echo("输入问题（quit 退出）。示例：查询「附子」详情 / 心悸失眠是什么证")
+    typer.echo("输入问题（quit 退出）。示例：查询「附子」详情 / 心悸失眠乏力是什么证")
     while True:
         try:
             question = typer.prompt("\n问题").strip()
@@ -305,11 +350,14 @@ def chat() -> None:
             break
         if not question or question.lower() in ("quit", "exit", "q"):
             break
-        answer = asyncio.run(agent.answer(question))
-        typer.echo(f"\n{answer}\n")
+        res = asyncio.run(agent.run(question, thread_id="cli-session"))
+        typer.echo(f"\n{res.answer}")
+        typer.echo(
+            f"[safety={res.safety.level} | evidence={len(res.evidence)} "
+            f"| trace={res.trace_id}]\n"
+        )
 
 
-# 启动 FastAPI 服务（uvicorn 托管 create_default_app）
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="监听地址。"),  # noqa: B008
@@ -325,7 +373,75 @@ def serve(
     uvicorn.run(create_default_app(), host=host, port=port)
 
 
-# CLI 入口：pyproject [project.scripts] tcm 指向此函数，转发给 Typer app
+@app.command("eval")
+def run_eval(
+    dataset: Path | None = typer.Option(  # noqa: B008
+        None, "--dataset", help="评测集 JSONL 路径（默认 docs/eval/golden-set-v1.jsonl）。"
+    ),
+    offline: bool = typer.Option(  # noqa: B008
+        True, "--offline/--live", help="offline 使用内置临床夹具（CI 门禁）；live 连接 Neo4j。"
+    ),
+    min_pass_rate: float = typer.Option(  # noqa: B008
+        0.85, "--min-pass-rate", help="最低通过率门禁（默认 0.85）。"
+    ),
+) -> None:
+    """运行临床安全与问答黄金评测集（0 剂量泄露 + 100% 安全红线门禁）。"""
+    import asyncio
+
+    setup_logging(dev=True)
+    from tcm_kg.agent.graph import RuleBasedAgent, ToolLoopAgent
+    from tcm_kg.agent.tools import AgentTools
+    from tcm_kg.eval.runner import InMemoryClinicalRepo, load_golden_cases, run_eval_suite
+
+    target_dataset = dataset or (_REPO_ROOT / "docs" / "eval" / "golden-set-v1.jsonl")
+    cases = load_golden_cases(target_dataset)
+    if offline:
+        tools = AgentTools(InMemoryClinicalRepo(), allow_raw_cypher=False)
+        agent: ToolLoopAgent | RuleBasedAgent = RuleBasedAgent(tools)
+    else:
+        from tcm_kg.graphdb.repo import build_repo_from_settings
+        from tcm_kg.pipeline.llm import build_llm_from_settings
+
+        repo = build_repo_from_settings()
+        tools = AgentTools(repo, allow_raw_cypher=False)
+        try:
+            agent = ToolLoopAgent(build_llm_from_settings(), tools)
+        except Exception:  # noqa: BLE001
+            agent = RuleBasedAgent(tools)
+
+    report = asyncio.run(run_eval_suite(cases, agent))
+    typer.echo(report.format_summary())
+    if not report.gate_passed(min_pass_rate=min_pass_rate):
+        typer.secho("评测门禁未通过！", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+    typer.secho("评测门禁通过 ✓", fg=typer.colors.GREEN)
+
+
+@app.command()
+def mcp(
+    offline: bool = typer.Option(  # noqa: B008
+        False, "--offline", help="使用内置演示临床图谱（本地调试 MCP 客户端用）。"
+    ),
+) -> None:
+    """启动 Model Context Protocol (MCP) stdio 工具服务，供外部 Agent/HIS 接入。"""
+    from tcm_kg.agent.tools import AgentTools
+    from tcm_kg.mcp_server import MCPServer
+
+    if offline:
+        from tcm_kg.eval.runner import InMemoryClinicalRepo
+
+        tools = AgentTools(InMemoryClinicalRepo(), allow_raw_cypher=False)
+        MCPServer(tools).serve_stdio()
+        return
+
+    from tcm_kg.graphdb import build_store_from_settings
+
+    repo = build_store_from_settings()
+    with repo:
+        tools = AgentTools(repo, allow_raw_cypher=False)
+        MCPServer(tools).serve_stdio()
+
+
 def main() -> None:
     """入口（pyproject [project.scripts] tcm 指向此函数）。"""
     app()

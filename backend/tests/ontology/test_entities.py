@@ -15,10 +15,12 @@ from tcm_kg.ontology import (  # 被测对象：全部实体模型与注册表
     Component,
     DiseaseTCM,
     DiseaseWM,
+    DrugWM,
     Effect,
     EntityBase,
     Formula,
     Herb,
+    Passage,
     Pattern,
     Provenance,  # 溯源与来源
     Source,
@@ -211,11 +213,11 @@ def test_category_requires_tree_path(prov: Provenance) -> None:
 
 
 def test_registry_complete_and_consistent() -> None:
-    """12 类实体全部注册，且 LABEL 与注册键一致（§2）。"""
-    assert len(ENTITY_MODELS) == 12  # 注册表数量恰为 12（新增/删除实体类型会立刻暴露）
-    for label, model in ENTITY_MODELS.items():  # 遍历注册表逐项检查
-        assert model.LABEL is label  # 模型类上的 LABEL 与注册键一致（防错位）
-        assert issubclass(model, EntityBase)  # 所有注册项都是实体基类子类
+    """14 类实体全部注册（v1.0 新增 DrugWM 与 Passage），且 LABEL 与注册键一致。"""
+    assert len(ENTITY_MODELS) == 14
+    for label, model in ENTITY_MODELS.items():
+        assert model.LABEL is label
+        assert issubclass(model, EntityBase)
 
 
 def test_provenance_confidence_bounds() -> None:
@@ -249,6 +251,13 @@ def test_all_entity_types_constructible(prov: Provenance) -> None:
         "Component": Component(name="黄芪甲苷", provenance=prov),  # 成分
         "Source": Source(name="药典2020", type=SourceType.PHARMACOPOEIA, provenance=prov),  # 出处
         "Category": Category(name="妊娠禁忌", tree_path="SAFETY.01", provenance=prov),  # 类目
+        "DrugWM": DrugWM(name="华法林", en_name="Warfarin", atc_code="B01AA03", provenance=prov),
+        "Passage": Passage(
+            name="passage:shl:1",
+            source_title="伤寒论",
+            text="少阴病，脉沉者，急温之，宜四逆汤。",
+            provenance=prov,
+        ),
     }
     # 样例键集合与注册表完全一致（一类不漏）
     assert set(samples) == {label.value for label in ENTITY_MODELS}

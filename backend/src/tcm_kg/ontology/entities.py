@@ -56,6 +56,8 @@ class EntityType(StrEnum):
     COMPONENT = "Component"  # 组成（§2.9）
     SOURCE = "Source"  # 知识来源（§2.11）
     CATEGORY = "Category"  # 证候分类（§4：8 类，排除韩医四象）
+    DRUG_WM = "DrugWM"  # 西药/化学药（v1.0：中西药联用相互作用）
+    PASSAGE = "Passage"  # 权威文献原文片段（v1.0：Hybrid GraphRAG 原文溯源）
 
 
 class EntityBase(BaseModel):
@@ -238,6 +240,33 @@ class Category(EntityBase):
     level: int | None = Field(default=None, ge=1, description="层级深度")  # ge=1：根层为 1 起
 
 
+class DrugWM(EntityBase):
+    """西药/现代药物（v1.0）：用于中西药相互作用安全核验（ATC/通用名）。"""
+
+    LABEL: ClassVar[EntityType] = EntityType.DRUG_WM
+
+    name: str = Field(min_length=1, description="通用名（UNIQUE），如 华法林")
+    aliases: list[str] = Field(default_factory=list, description="别名/商品名")
+    en_name: str | None = Field(default=None, description="英文通用名，如 Warfarin")
+    atc_code: str | None = Field(default=None, description="WHO ATC 编码，如 B01AA03")
+    drug_class: str | None = Field(default=None, description="药理分类，如 抗凝药")
+
+
+class Passage(EntityBase):
+    """权威文献原文片段（v1.0）：承载药典/典籍/指南逐字证据，与结构化图谱双向关联。"""
+
+    LABEL: ClassVar[EntityType] = EntityType.PASSAGE
+
+    name: str = Field(min_length=1, description="片段唯一标识（UNIQUE），如 passage:shl:sinitang")
+    source_title: str = Field(min_length=1, description="文献/标准书名，如 伤寒论")
+    chapter: str | None = Field(default=None, description="章节名")
+    locator: str | None = Field(default=None, description="条文号/页码定位")
+    text: str = Field(min_length=1, max_length=4000, description="原文或规范摘要片段")
+    license_class: Literal["commercial_safe", "attribution_required", "non_commercial_only"] = (
+        Field(default="commercial_safe", description="片段商用许可分级")
+    )
+
+
 ENTITY_MODELS: dict[EntityType, type[EntityBase]] = {  # 实体类型 → 模型类注册表
     EntityType.HERB: Herb,  # 中药（饮片级）
     EntityType.FORMULA: Formula,  # 方剂
@@ -251,4 +280,6 @@ ENTITY_MODELS: dict[EntityType, type[EntityBase]] = {  # 实体类型 → 模型
     EntityType.COMPONENT: Component,  # 化学成分
     EntityType.SOURCE: Source,  # 出处
     EntityType.CATEGORY: Category,  # 分类
+    EntityType.DRUG_WM: DrugWM,  # 西药（v1.0）
+    EntityType.PASSAGE: Passage,  # 权威原文片段（v1.0）
 }

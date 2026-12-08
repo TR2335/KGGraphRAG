@@ -105,6 +105,8 @@ def sanitize_formula(
                     comp["raw_dose"] = MASK
             sanitized_components.append(comp)
         result["_components"] = sanitized_components
+    elif components:
+        result["_components"] = [dict(comp) for comp in components]
     return result
 
 
