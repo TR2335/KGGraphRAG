@@ -1,4 +1,4 @@
-# KGGraphRAG · 本草通 2.0
+# KGGraphRAG 2.0
 
 **安全优先的中医知识图谱 + Agentic GraphRAG 问答系统**——多源中医数据经解析 / 对齐 / 安全门禁入库成可追溯知识图谱，由 FastAPI + LangGraph Agent 提供 Evidence-first 混合检索问答，并叠加确定性临床安全防火墙、MCP 工具网关与处方核验。
 
